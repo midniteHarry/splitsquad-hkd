@@ -264,3 +264,108 @@ test('v2 end-to-end: short username/pw ("a"/"123"), onboarding, group isolation,
     await srv.close();
   }
 });
+
+test('v3 features: Edit Expense (PATCH) guards, morning reset accounts (harry nicknames + blank newuser), and Google token validation', async () => {
+  const srv = await startTestServer();
+  try {
+    // 1. Health endpoint reports v3
+    const health = await reqJson(srv.baseUrl, '/api/health');
+    assert.equal(health.status, 200);
+    assert.equal(health.json.version, 3);
+
+    // 2. Google token route rejects missing token with 400
+    const badGoogle = await reqJson(srv.baseUrl, '/api/auth/google-token', {
+      method: 'POST',
+      body: {},
+    });
+    assert.equal(badGoogle.status, 400);
+
+    // 3. Blank onboarding test account "newuser" / "123" starts with 0 groups & 0 friends
+    const nuLogin = await reqJson(srv.baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { username: 'newuser', password: '123' },
+    });
+    assert.equal(nuLogin.status, 200);
+    assert.equal(nuLogin.json.user.needsDisplayNameConfirm, true);
+
+    const nuBoot = await reqJson(srv.baseUrl, '/api/bootstrap', { cookie: nuLogin.cookie });
+    assert.equal(nuBoot.json.groups.length, 0);
+    assert.equal(nuBoot.json.friends.length, 0);
+    assert.equal(nuBoot.json.adminData, null);
+
+    // 4. Admin "harry" / "123" has 3 groups with distinct nicknames: Harry, LamLam, H
+    const harryLogin = await reqJson(srv.baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { username: 'harry', password: '123' },
+    });
+    assert.equal(harryLogin.status, 200);
+    const harryCookie = harryLogin.cookie;
+    const harryBoot = await reqJson(srv.baseUrl, '/api/bootstrap', { cookie: harryCookie });
+    const nickByGroup = Object.fromEntries(
+      harryBoot.json.groups.map((g) => [g.joinCode, g.members.find((m) => m.userId === 'usr_harry')?.preferredName])
+    );
+    assert.equal(nickByGroup['TOKYO-7K2M'], 'Harry');
+    assert.equal(nickByGroup['HKEAT-4M9P'], 'LamLam');
+    assert.equal(nickByGroup['JUNK-8R2Q'], 'H');
+
+    // 5. Edit unsettled expense (exp_7) succeeds via PATCH /api/expenses/:id
+    const editOk = await reqJson(srv.baseUrl, '/api/expenses/exp_7', {
+      method: 'PATCH',
+      cookie: harryCookie,
+      body: {
+        expenseType: 'friend',
+        description: 'Badminton Court + New Shuttlecocks',
+        paidBy: 'usr_vivian',
+        amountCents: 30000, // HK$300 -> HK$150 each
+        currency: 'HKD',
+        splitType: 'equal',
+        participants: [{ userId: 'usr_harry' }, { userId: 'usr_vivian' }],
+        note: 'Updated with Yonex feather shuttles',
+      },
+    });
+    assert.equal(editOk.status, 200);
+    assert.equal(editOk.json.expense.description, 'Badminton Court + New Shuttlecocks');
+    assert.equal(editOk.json.expense.amountHkdCents, 30000);
+    assert.equal(editOk.json.expense.note, 'Updated with Yonex feather shuttles');
+
+    // 6. Edit settled expense (exp_4, where Marcus's split is settled by stl_1) rejected with 409!
+    const editSettled = await reqJson(srv.baseUrl, '/api/expenses/exp_4', {
+      method: 'PATCH',
+      cookie: harryCookie,
+      body: {
+        expenseType: 'group',
+        groupId: 'grp_hk_eats',
+        description: 'Tamper settled hotpot',
+        paidBy: 'usr_harry',
+        amountCents: 100000,
+        currency: 'HKD',
+        splitType: 'equal',
+        participants: [{ userId: 'usr_harry' }, { userId: 'usr_chloe' }],
+      },
+    });
+    assert.equal(editSettled.status, 409);
+
+    // 7. Non-creator / non-payer / non-admin ("chloe") cannot edit Kelvin's Sai Kung expense (403)
+    const chloeLogin = await reqJson(srv.baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { username: 'chloe', password: '123' },
+    });
+    const editForbidden = await reqJson(srv.baseUrl, '/api/expenses/exp_5', {
+      method: 'PATCH',
+      cookie: chloeLogin.cookie,
+      body: {
+        expenseType: 'group',
+        groupId: 'grp_saikung',
+        description: 'Unauthorized edit',
+        paidBy: 'usr_kelvin',
+        amountCents: 10000,
+        currency: 'HKD',
+        splitType: 'equal',
+        participants: [{ userId: 'usr_harry' }, { userId: 'usr_kelvin' }],
+      },
+    });
+    assert.equal(editForbidden.status, 403);
+  } finally {
+    await srv.close();
+  }
+});

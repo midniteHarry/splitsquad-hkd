@@ -1,5 +1,5 @@
 /* ============================================================================
-   SplitSquad HKD v2 — Client Application (Zero-Dependency ES Module)
+   SplitSquad HKD v3 — Client Application (Zero-Dependency ES Module)
    ============================================================================ */
 
 import { downloadStaticBackup, handleStaticApi } from './static-sandbox.js';
@@ -20,7 +20,8 @@ const state = {
   displayCurrency: 'HKD',
   expandedExpenseIds: new Set(),
 
-  // Add Expense modal state
+  // Add / Edit Expense modal state
+  editingExpenseId: null,
   expTargetType: 'group', // 'group' | 'friend'
   expSelectedFriendId: null,
   splitType: 'equal',
@@ -32,6 +33,7 @@ const state = {
   // Settle Up modal state
   stlMode: 'net', // 'net' | 'selected'
   stlDirection: 'iowe', // 'iowe' | 'theyowe'
+  stlContextFilter: 'all', // 'all' | groupId | '__direct__'
   stlSelectedSplitIds: new Set(),
 };
 
@@ -154,6 +156,31 @@ function formatDateTime(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleString('en-HK', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function formatDateBadge(iso) {
+  const s = String(iso || '').slice(0, 10);
+  const d = new Date(`${s}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return { mon: '—', day: '—' };
+  const mon = d.toLocaleDateString('en-US', { month: 'short' }).toUpperCase();
+  const day = String(d.getDate()).padStart(2, '0');
+  return { mon, day };
+}
+
+let gsiScriptPromise = null;
+function loadGoogleGsiScript() {
+  if (window.google?.accounts?.oauth2) return Promise.resolve();
+  if (gsiScriptPromise) return gsiScriptPromise;
+  gsiScriptPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('Failed to load Google Sign-In script.'));
+    document.head.appendChild(script);
+  });
+  return gsiScriptPromise;
 }
 
 function getMasterUser(userId) {
@@ -318,6 +345,14 @@ function renderAll() {
   $('btn-open-new-group').classList.toggle('highlight-pulse', !hasGroups);
   $('btn-open-add-expense').disabled = !hasGroups;
   $('btn-open-settle').disabled = friends.length === 0;
+  if ($('mob-nav-add')) $('mob-nav-add').disabled = !hasGroups;
+
+  document.querySelectorAll('.mob-nav-btn[data-mob-view]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.mobView === state.activeView);
+  });
+  if ($('mob-nav-groups')) {
+    $('mob-nav-groups').classList.toggle('active', state.activeView === 'group' || state.activeView === 'friend');
+  }
 
   // Sidebar FRIENDS section (ABOVE GROUPS)
   $('sidebar-friends-count').textContent = String(friends.length);
@@ -595,6 +630,27 @@ function renderGroupDetailView() {
 
   const grpExpenses = expenses.filter((e) => e.groupId === g.id);
   const sumHkd = grpExpenses.reduce((acc, e) => acc + e.amountHkdCents, 0);
+  const youPaidHkd = grpExpenses.filter((e) => e.paidBy === currentUser.id).reduce((acc, e) => acc + e.amountHkdCents, 0);
+  let yourShareHkd = 0;
+  let yourNetGroupHkd = 0;
+  for (const e of grpExpenses) {
+    for (const sp of e.splits || []) {
+      if (sp.userId === currentUser.id) yourShareHkd += sp.owedHkdCents;
+      if (sp.settledBySettlementId || sp.owedHkdCents <= 0 || sp.userId === e.paidBy) continue;
+      if (e.paidBy === currentUser.id) yourNetGroupHkd += sp.owedHkdCents;
+      else if (sp.userId === currentUser.id) yourNetGroupHkd -= sp.owedHkdCents;
+    }
+  }
+
+  $('grp-kpi-total').textContent = formatDisplayFromHkd(sumHkd);
+  $('grp-kpi-paid').textContent = formatDisplayFromHkd(youPaidHkd);
+  $('grp-kpi-share').textContent = formatDisplayFromHkd(yourShareHkd);
+  const netEl = $('grp-kpi-net');
+  netEl.textContent = (yourNetGroupHkd > 0 ? '+' : '') + formatDisplayFromHkd(yourNetGroupHkd);
+  netEl.className = `kpi-value mono ${yourNetGroupHkd > 0 ? 'positive' : yourNetGroupHkd < 0 ? 'negative' : ''}`;
+  $('grp-kpi-net-note').textContent =
+    yourNetGroupHkd > 0 ? 'You are owed in this group' : yourNetGroupHkd < 0 ? 'You owe in this group' : 'Settled in this group';
+
   $('grp-expenses-summary').textContent = `${grpExpenses.length} expense${grpExpenses.length === 1 ? '' : 's'} totaling ${formatDisplayFromHkd(sumHkd)} (showing group preferred names)`;
   renderExpenseListInto($('grp-expenses-list'), grpExpenses, g.id);
 }
@@ -693,7 +749,7 @@ function renderExpenseListInto(container, list, forcedGroupId = null) {
       const grp = exp.groupId ? groupsById[exp.groupId] : null;
       const mySplit = exp.splits.find((s) => s.userId === currentUser.id);
 
-      let myImpactText = 'Not involved';
+      let myImpactText = 'not involved';
       let myImpactClass = 'muted';
       if (exp.paidBy === currentUser.id) {
         const unpaidToMe = exp.splits
@@ -701,31 +757,39 @@ function renderExpenseListInto(container, list, forcedGroupId = null) {
           .reduce((acc, s) => acc + s.owedHkdCents, 0);
         const totalLent = exp.amountHkdCents - (mySplit?.owedHkdCents || 0);
         if (unpaidToMe === 0 && totalLent > 0) {
-          myImpactText = `All settled (${formatDisplayFromHkd(totalLent)})`;
+          myImpactText = `settled (${formatDisplayFromHkd(totalLent)})`;
           myImpactClass = 'muted';
-        } else {
-          myImpactText = `Collect ${formatDisplayFromHkd(unpaidToMe)}`;
+        } else if (unpaidToMe > 0) {
+          myImpactText = `you lent ${formatDisplayFromHkd(unpaidToMe)}`;
           myImpactClass = 'positive';
+        } else {
+          myImpactText = 'paid for self';
+          myImpactClass = 'muted';
         }
       } else if (mySplit && mySplit.owedHkdCents > 0) {
         if (mySplit.settledBySettlementId) {
-          myImpactText = `Paid (${formatDisplayFromHkd(mySplit.owedHkdCents)})`;
+          myImpactText = `paid (${formatDisplayFromHkd(mySplit.owedHkdCents)})`;
           myImpactClass = 'muted';
         } else {
-          myImpactText = `You owe ${formatDisplayFromHkd(mySplit.owedHkdCents)}`;
+          myImpactText = `you owe ${formatDisplayFromHkd(mySplit.owedHkdCents)}`;
           myImpactClass = 'negative';
         }
       }
 
       const isExpanded = state.expandedExpenseIds.has(exp.id);
       const hasSettledSplits = exp.splits.some((s) => s.settledBySettlementId);
-      const canDelete = (exp.createdBy === currentUser.id || exp.paidBy === currentUser.id || currentUser.role === 'admin') && !hasSettledSplits;
+      const canModify = (exp.createdBy === currentUser.id || exp.paidBy === currentUser.id || currentUser.role === 'admin') && !hasSettledSplits;
       const iconPath = CATEGORY_ICONS[exp.category || ''] || CATEGORY_ICONS[''];
+      const badge = formatDateBadge(exp.expenseDate);
 
       return `
       <div class="ledger-item" data-expense-card="${escapeHtml(exp.id)}">
         <div class="ledger-row">
           <div class="ledger-left" style="cursor:pointer" data-toggle-exp="${escapeHtml(exp.id)}">
+            <div class="ledger-date-badge" aria-label="${escapeHtml(formatShortDate(exp.expenseDate))}">
+              <span class="date-mon">${escapeHtml(badge.mon)}</span>
+              <span class="date-day mono">${escapeHtml(badge.day)}</span>
+            </div>
             <span class="cat-badge" title="${escapeHtml(CATEGORY_LABELS[exp.category || ''] || 'Expense')}">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">${iconPath}</svg>
             </span>
@@ -738,7 +802,7 @@ function renderExpenseListInto(container, list, forcedGroupId = null) {
                 ${exp.noteEncrypted ? '<span class="tag-pill enc">Encrypted note</span>' : ''}
               </div>
               <div class="ledger-meta">
-                ${escapeHtml(formatShortDate(exp.expenseDate))} · Paid by <strong>${escapeHtml(payerLabel)}</strong> · ${escapeHtml(exp.splitType)} split
+                Paid by <strong>${escapeHtml(payerLabel)}</strong> · ${escapeHtml(exp.splitType)} split · ${escapeHtml(formatShortDate(exp.expenseDate))}
               </div>
             </div>
           </div>
@@ -747,7 +811,7 @@ function renderExpenseListInto(container, list, forcedGroupId = null) {
               <strong class="mono">${escapeHtml(formatCents(exp.amountCents, exp.currency))}</strong>
               <span class="mono">${exp.currency !== 'HKD' ? `≈ ${escapeHtml(formatCents(exp.amountHkdCents, 'HKD'))}` : 'HKD'}</span>
             </div>
-            <div class="ledger-amounts" style="min-width:130px">
+            <div class="ledger-amounts" style="min-width:136px">
               <strong class="mono ${myImpactClass}" style="font-size:12.5px">${escapeHtml(myImpactText)}</strong>
               <span><button type="button" class="text-btn" style="padding:0;font-size:11.5px" data-toggle-exp="${escapeHtml(exp.id)}">${isExpanded ? 'Hide splits' : 'View splits'}</button></span>
             </div>
@@ -759,13 +823,16 @@ function renderExpenseListInto(container, list, forcedGroupId = null) {
           <div class="ledger-splits-detail">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap">
               <span class="muted">Locked FX: <strong class="mono">1 ${escapeHtml(exp.currency)} = HK$${Number(exp.fxRateToHkd).toFixed(5)}</strong></span>
-              ${
-                canDelete
-                  ? `<button type="button" class="btn btn-danger-ghost" data-delete-exp="${escapeHtml(exp.id)}">Delete Expense</button>`
-                  : hasSettledSplits
-                  ? '<span class="muted" style="font-size:11.5px">Contains settled splits (undo settlement first to delete)</span>'
-                  : ''
-              }
+              <div class="ledger-detail-actions">
+                ${
+                  canModify
+                    ? `<button type="button" class="btn btn-secondary btn-sm" data-edit-exp="${escapeHtml(exp.id)}">Edit</button>
+                       <button type="button" class="btn btn-danger-ghost" data-delete-exp="${escapeHtml(exp.id)}">Delete</button>`
+                    : hasSettledSplits
+                    ? '<span class="muted" style="font-size:11.5px">Contains settled splits (undo settlement first to edit/delete)</span>'
+                    : ''
+                }
+              </div>
             </div>
             <div class="splits-grid">
               ${exp.splits
@@ -777,7 +844,16 @@ function renderExpenseListInto(container, list, forcedGroupId = null) {
                     : s.settledBySettlementId
                     ? '<span class="split-status-pill settled">Settled</span>'
                     : '<span class="split-status-pill pending">Pending</span>';
-                  return `<span class="split-chip">${escapeHtml(name)}: <strong class="mono">${escapeHtml(formatCents(s.owedHkdCents, 'HKD'))}</strong> ${pill}</span>`;
+
+                  let settleBtnHtml = '';
+                  if (!isPayer && !s.settledBySettlementId && s.owedHkdCents > 0) {
+                    if (s.userId === currentUser.id) {
+                      settleBtnHtml = `<button type="button" class="split-settle-btn" data-quick-settle-friend="${escapeHtml(exp.paidBy)}" data-quick-settle-dir="iowe" data-quick-settle-split="${escapeHtml(s.id)}">Settle</button>`;
+                    } else if (exp.paidBy === currentUser.id) {
+                      settleBtnHtml = `<button type="button" class="split-settle-btn" data-quick-settle-friend="${escapeHtml(s.userId)}" data-quick-settle-dir="theyowe" data-quick-settle-split="${escapeHtml(s.id)}">Settle</button>`;
+                    }
+                  }
+                  return `<span class="split-chip">${escapeHtml(name)}: <strong class="mono">${escapeHtml(formatCents(s.owedHkdCents, 'HKD'))}</strong> ${pill}${settleBtnHtml}</span>`;
                 })
                 .join('')}
             </div>
@@ -797,6 +873,20 @@ function renderExpenseListInto(container, list, forcedGroupId = null) {
       if (state.expandedExpenseIds.has(id)) state.expandedExpenseIds.delete(id);
       else state.expandedExpenseIds.add(id);
       renderAll();
+    });
+  });
+
+  container.querySelectorAll('[data-edit-exp]').forEach((btn) => {
+    btn.addEventListener('click', () => openEditExpenseModal(btn.dataset.editExp));
+  });
+
+  container.querySelectorAll('[data-quick-settle-split]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      openSettleModal(btn.dataset.quickSettleFriend, {
+        mode: 'selected',
+        direction: btn.dataset.quickSettleDir,
+        splitIds: [btn.dataset.quickSettleSplit],
+      });
     });
   });
 
@@ -1085,7 +1175,7 @@ function switchGroupModalTab(tab) {
 }
 
 // ----------------------------------------------------------------------------
-// Modal 4: Add Expense (Group / Friend Toggle + Searchable Friend Picker)
+// Modal 4: Add / Edit Expense (Group / Friend Toggle + Searchable Friend Picker)
 // ----------------------------------------------------------------------------
 function openAddExpenseModal(forceMode = null, forceTargetId = null) {
   const { groups, friends } = state.bootstrap;
@@ -1094,6 +1184,10 @@ function openAddExpenseModal(forceMode = null, forceTargetId = null) {
     openGroupModal('create');
     return;
   }
+
+  state.editingExpenseId = null;
+  $('modal-expense-title').textContent = 'Add Expense';
+  $('btn-submit-expense').textContent = 'Save Expense';
 
   $('exp-desc').value = '';
   $('exp-amount').value = '';
@@ -1126,6 +1220,65 @@ function openAddExpenseModal(forceMode = null, forceTargetId = null) {
   state.splitType = 'equal';
   updateSplitTabUI();
   syncExpenseTargetUI();
+  openModal('modal-expense');
+  $('exp-desc').focus();
+}
+
+function openEditExpenseModal(expenseId) {
+  const { expenses, groups, currentUser } = state.bootstrap;
+  const exp = expenses.find((e) => e.id === expenseId);
+  if (!exp) return;
+
+  state.editingExpenseId = exp.id;
+  $('modal-expense-title').textContent = 'Edit Expense';
+  $('btn-submit-expense').textContent = 'Save Changes';
+  $('exp-form-error').classList.add('hidden');
+  $('exp-friend-search').value = '';
+
+  $('exp-group').innerHTML = groups.map((g) => `<option value="${escapeHtml(g.id)}">${escapeHtml(g.name)}</option>`).join('');
+
+  if (exp.groupId) {
+    state.expTargetType = 'group';
+    $('exp-group').value = exp.groupId;
+  } else {
+    state.expTargetType = 'friend';
+    const otherId =
+      exp.paidBy !== currentUser.id
+        ? exp.paidBy
+        : exp.splits.find((s) => s.userId !== currentUser.id)?.userId || null;
+    state.expSelectedFriendId = otherId;
+  }
+
+  state.splitType = exp.splitType || 'equal';
+  updateSplitTabUI();
+  syncExpenseTargetUI();
+
+  // Overwrite fields with existing expense values
+  $('exp-desc').value = exp.description;
+  $('exp-amount').value = (exp.amountCents / 100).toFixed(2);
+  $('exp-currency').value = exp.currency || 'HKD';
+  $('exp-date').value = String(exp.expenseDate || '').slice(0, 10);
+  $('exp-paid-by').value = exp.paidBy;
+  $('exp-category').value = exp.category || '';
+  $('exp-note').value = exp.note || '';
+
+  // Restore checked participants and their split values
+  const splitByUid = Object.fromEntries((exp.splits || []).map((s) => [s.userId, s]));
+  for (const uid of Object.keys(state.splitInputs)) {
+    const sp = splitByUid[uid];
+    if (!sp) {
+      state.splitInputs[uid] = { checked: false, value: '' };
+    } else if (state.splitType === 'exact') {
+      state.splitInputs[uid] = { checked: true, value: (sp.owedCents / 100).toFixed(2) };
+    } else if (state.splitType === 'percent' || state.splitType === 'shares') {
+      state.splitInputs[uid] = { checked: true, value: sp.shareValue };
+    } else {
+      state.splitInputs[uid] = { checked: true, value: '' };
+    }
+  }
+
+  updateExpenseFxPreview();
+  renderSplitParticipants();
   openModal('modal-expense');
   $('exp-desc').focus();
 }
@@ -1325,7 +1478,9 @@ function updateSplitValidationBar() {
 
   if (state.splitType === 'equal') {
     const each = Math.round(amountCents / checked.length);
-    bar.innerHTML = `<span class="positive">Equal across ${checked.length} ${checked.length === 1 ? 'person' : 'people'}</span><span class="mono">~${escapeHtml(formatCents(each, currency))} / person</span>`;
+    const eachHkd = currency !== 'HKD' ? Math.round(each * getRateToHkd(currency)) : null;
+    const fxSuffix = eachHkd ? ` (≈ ${escapeHtml(formatCents(eachHkd, 'HKD'))})` : '';
+    bar.innerHTML = `<span class="positive">Equal across ${checked.length} ${checked.length === 1 ? 'person' : 'people'}</span><span class="mono">~${escapeHtml(formatCents(each, currency))}${fxSuffix} / person</span>`;
   } else if (state.splitType === 'exact') {
     const entered = checked.reduce((acc, p) => acc + Math.round(Number(state.splitInputs[p.userId]?.value || 0) * 100), 0);
     const diff = amountCents - entered;
@@ -1358,7 +1513,7 @@ function updateExpenseFxPreview() {
 // ----------------------------------------------------------------------------
 // Modal 5: Dual-Mode Settlement (Mode A: Net | Mode B: Selected Transactions)
 // ----------------------------------------------------------------------------
-function openSettleModal(prefillFriendId = null) {
+function openSettleModal(prefillFriendId = null, opts = {}) {
   const { friends, balances } = state.bootstrap;
   if (friends.length === 0) {
     showToast('Join a group first to connect friends.', 'error');
@@ -1381,13 +1536,25 @@ function openSettleModal(prefillFriendId = null) {
   $('stl-note').value = '';
   $('stl-form-error').classList.add('hidden');
 
-  state.stlMode = 'net';
-  state.stlSelectedSplitIds = new Set();
+  state.stlMode = opts.mode === 'selected' ? 'selected' : 'net';
+  state.stlContextFilter = 'all';
+  state.stlSelectedSplitIds = new Set(Array.isArray(opts.splitIds) ? opts.splitIds : []);
   const fb = balances.byFriend?.[defaultFriend];
-  state.stlDirection = fb && fb.pendingIOweSplits.length === 0 && fb.pendingTheyOweSplits.length > 0 ? 'theyowe' : 'iowe';
+  state.stlDirection =
+    opts.direction === 'iowe' || opts.direction === 'theyowe'
+      ? opts.direction
+      : fb && fb.pendingIOweSplits.length === 0 && fb.pendingTheyOweSplits.length > 0
+      ? 'theyowe'
+      : 'iowe';
 
   renderSettleModalBody();
   openModal('modal-settle');
+}
+
+function getFilteredModeBSplits(allSplits) {
+  if (state.stlContextFilter === 'all') return allSplits;
+  if (state.stlContextFilter === '__direct__') return allSplits.filter((sp) => !sp.groupId);
+  return allSplits.filter((sp) => sp.groupId === state.stlContextFilter);
 }
 
 function renderSettleModalBody() {
@@ -1440,7 +1607,39 @@ function renderSettleModalBody() {
     $('btn-stl-dir-iowe').classList.toggle('active', state.stlDirection === 'iowe');
     $('btn-stl-dir-theyowe').classList.toggle('active', state.stlDirection === 'theyowe');
 
-    const splits = state.stlDirection === 'iowe' ? fb.pendingIOweSplits : fb.pendingTheyOweSplits;
+    const allSplits = state.stlDirection === 'iowe' ? fb.pendingIOweSplits : fb.pendingTheyOweSplits;
+
+    // Context filter pills (All / each group / 1-on-1)
+    const contextKeys = Array.from(new Set(allSplits.map((sp) => sp.groupId || '__direct__')));
+    if (state.stlContextFilter !== 'all' && !contextKeys.includes(state.stlContextFilter)) {
+      state.stlContextFilter = 'all';
+    }
+    const filterEl = $('stl-context-filters');
+    if (contextKeys.length <= 1) {
+      filterEl.innerHTML = '<span class="muted" style="font-size:11.5px">Tick specific items to settle</span>';
+    } else {
+      const pills = [
+        { key: 'all', label: `All (${allSplits.length})` },
+        ...contextKeys.map((k) => ({
+          key: k,
+          label: k === '__direct__' ? '1-on-1' : groupsById[k]?.name || 'Group',
+        })),
+      ];
+      filterEl.innerHTML = pills
+        .map(
+          (p) =>
+            `<button type="button" class="mini-pill-btn ${state.stlContextFilter === p.key ? 'active' : ''}" data-stl-ctx="${escapeHtml(p.key)}">${escapeHtml(p.label)}</button>`
+        )
+        .join('');
+      filterEl.querySelectorAll('[data-stl-ctx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.stlContextFilter = btn.dataset.stlCtx;
+          renderSettleModalBody();
+        });
+      });
+    }
+
+    const splits = getFilteredModeBSplits(allSplits);
     const listEl = $('stl-selected-list');
 
     if (splits.length === 0) {
@@ -1471,11 +1670,11 @@ function renderSettleModalBody() {
         cb.addEventListener('change', () => {
           if (cb.checked) state.stlSelectedSplitIds.add(cb.dataset.stlSplit);
           else state.stlSelectedSplitIds.delete(cb.dataset.stlSplit);
-          updateSelectedSettlementTotal(splits);
+          updateSelectedSettlementTotal(allSplits);
         });
       });
 
-      updateSelectedSettlementTotal(splits);
+      updateSelectedSettlementTotal(allSplits);
     }
   }
 }
@@ -1541,15 +1740,69 @@ function bindStaticEvents() {
     }
   });
 
-  // Continue with Google — calls real Google OAuth API when Supabase Auth is connected,
-  // or opens clean Google email prompt modal in static/sandbox preview (never exposing any user list)
-  $('btn-google-oauth').addEventListener('click', () => {
+  // Continue with Google — 1) Supabase Google OAuth, 2) Direct Google Identity Services OAuth popup,
+  // 3) Clean Google email login modal (never exposing any list of existing users)
+  $('btn-google-oauth').addEventListener('click', async () => {
     showAuthError('');
     if (state.authStatus?.supabaseUrl) {
       const redirectTo = `${window.location.origin}${window.location.pathname}`;
       window.location.href = `${state.authStatus.supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}`;
       return;
     }
+
+    const googleClientId =
+      state.authStatus?.googleClientId || window.SPLITSQUAD_CONFIG?.googleClientId || '';
+    if (googleClientId) {
+      const btn = $('btn-google-oauth');
+      btn.disabled = true;
+      try {
+        await loadGoogleGsiScript();
+        const tokenClient = window.google.accounts.oauth2.initTokenClient({
+          client_id: googleClientId,
+          scope: 'openid email profile',
+          callback: async (tokenResp) => {
+            btn.disabled = false;
+            if (tokenResp?.error || !tokenResp?.access_token) {
+              showAuthError(tokenResp?.error_description || 'Google sign-in was canceled.');
+              return;
+            }
+            try {
+              if (state.staticFallback) {
+                const infoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+                  headers: { Authorization: `Bearer ${tokenResp.access_token}` },
+                });
+                if (!infoRes.ok) throw new Error('Unable to read Google profile.');
+                const info = await infoRes.json();
+                await apiFetch('/api/auth/google-token', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    email: info.email,
+                    displayName: info.name || info.email?.split('@')[0],
+                    googleSub: info.sub,
+                    avatarUrl: info.picture || null,
+                  }),
+                });
+              } else {
+                await apiFetch('/api/auth/google-token', {
+                  method: 'POST',
+                  body: JSON.stringify({ accessToken: tokenResp.access_token }),
+                });
+              }
+              await loadApp();
+            } catch (err) {
+              showAuthError(err.message);
+            }
+          },
+        });
+        tokenClient.requestAccessToken({ prompt: 'select_account' });
+        return;
+      } catch (err) {
+        btn.disabled = false;
+        showAuthError(err.message || 'Could not launch Google Sign-In.');
+        return;
+      }
+    }
+
     $('google-fallback-email').value = '';
     $('google-fallback-error').classList.add('hidden');
     openModal('modal-google-signin');
@@ -1853,6 +2106,28 @@ function bindStaticEvents() {
     });
   });
 
+  // Split builder quick selectors (All / Only Me)
+  $('btn-split-all').addEventListener('click', () => {
+    const eligible = getEligibleSplitParticipants();
+    for (const p of eligible) {
+      state.splitInputs[p.userId] = state.splitInputs[p.userId] || { checked: true, value: '' };
+      state.splitInputs[p.userId].checked = true;
+      if (state.splitType === 'shares' && !state.splitInputs[p.userId].value) state.splitInputs[p.userId].value = 1;
+    }
+    renderSplitParticipants();
+  });
+
+  $('btn-split-only-me').addEventListener('click', () => {
+    const myId = state.bootstrap?.currentUser?.id;
+    const eligible = getEligibleSplitParticipants();
+    for (const p of eligible) {
+      state.splitInputs[p.userId] = state.splitInputs[p.userId] || { checked: false, value: '' };
+      state.splitInputs[p.userId].checked = p.userId === myId;
+      if (p.userId === myId && state.splitType === 'shares') state.splitInputs[p.userId].value = 1;
+    }
+    renderSplitParticipants();
+  });
+
   $('form-add-expense').addEventListener('submit', async (e) => {
     e.preventDefault();
     const errEl = $('exp-form-error');
@@ -1870,9 +2145,12 @@ function bindStaticEvents() {
       else if (state.splitType === 'shares') participants.push({ userId: p.userId, shares: Number(entry.value || 0) });
     }
 
+    const isEditing = Boolean(state.editingExpenseId);
+    const endpoint = isEditing ? `/api/expenses/${encodeURIComponent(state.editingExpenseId)}` : '/api/expenses';
+
     try {
-      await apiFetch('/api/expenses', {
-        method: 'POST',
+      await apiFetch(endpoint, {
+        method: isEditing ? 'PATCH' : 'POST',
         body: JSON.stringify({
           expenseType: state.expTargetType,
           groupId: state.expTargetType === 'group' ? $('exp-group').value : null,
@@ -1887,8 +2165,9 @@ function bindStaticEvents() {
           note: $('exp-note').value.trim(),
         }),
       });
+      state.editingExpenseId = null;
       closeModal('modal-expense');
-      showToast('Expense saved & balances updated.');
+      showToast(isEditing ? 'Expense updated & balances recalculated.' : 'Expense saved & balances updated.');
       await loadApp();
     } catch (err) {
       errEl.textContent = err.message;
@@ -1899,6 +2178,7 @@ function bindStaticEvents() {
   // Settle Up Modal & Dual-Mode Controls
   $('btn-open-settle').addEventListener('click', () => openSettleModal());
   $('stl-friend').addEventListener('change', () => {
+    state.stlContextFilter = 'all';
     state.stlSelectedSplitIds = new Set();
     renderSettleModalBody();
   });
@@ -1912,11 +2192,27 @@ function bindStaticEvents() {
   });
   $('btn-stl-dir-iowe').addEventListener('click', () => {
     state.stlDirection = 'iowe';
+    state.stlContextFilter = 'all';
     state.stlSelectedSplitIds = new Set();
     renderSettleModalBody();
   });
   $('btn-stl-dir-theyowe').addEventListener('click', () => {
     state.stlDirection = 'theyowe';
+    state.stlContextFilter = 'all';
+    state.stlSelectedSplitIds = new Set();
+    renderSettleModalBody();
+  });
+
+  $('btn-stl-select-all').addEventListener('click', () => {
+    const fb = state.bootstrap?.balances?.byFriend?.[$('stl-friend').value];
+    if (!fb) return;
+    const allSplits = state.stlDirection === 'iowe' ? fb.pendingIOweSplits : fb.pendingTheyOweSplits;
+    const visible = getFilteredModeBSplits(allSplits);
+    for (const sp of visible) state.stlSelectedSplitIds.add(sp.splitId);
+    renderSettleModalBody();
+  });
+
+  $('btn-stl-clear-all').addEventListener('click', () => {
     state.stlSelectedSplitIds = new Set();
     renderSettleModalBody();
   });
@@ -1943,6 +2239,20 @@ function bindStaticEvents() {
       errEl.textContent = err.message;
       errEl.classList.remove('hidden');
     }
+  });
+
+  // Mobile Bottom Navigation Bar
+  document.querySelectorAll('.mob-nav-btn[data-mob-view]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.activeGroupId = null;
+      state.activeFriendId = null;
+      switchView(btn.dataset.mobView);
+    });
+  });
+  $('mob-nav-add').addEventListener('click', () => openAddExpenseModal());
+  $('mob-nav-groups').addEventListener('click', () => {
+    $('sidebar').classList.add('open');
+    $('sidebar-backdrop').classList.remove('hidden');
   });
 
   // Expense Filters, FX Converter, Admin Controls
@@ -2005,6 +2315,29 @@ function bindStaticEvents() {
     overlay.addEventListener('click', (e) => {
       if (e.target === overlay && overlay.id !== 'modal-confirm-name') closeModal(overlay.id);
     });
+  });
+
+  // Keyboard shortcuts (Esc closes dismissible modals; 'n' opens Add Expense; '/' searches expenses)
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      document.querySelectorAll('.modal-overlay:not(.hidden)').forEach((overlay) => {
+        if (overlay.id !== 'modal-confirm-name') closeModal(overlay.id);
+      });
+      closeMobileSidebar();
+      return;
+    }
+
+    const tag = (e.target?.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!state.bootstrap || document.querySelector('.modal-overlay:not(.hidden)')) return;
+
+    if (e.key === 'n' && state.bootstrap.groups.length > 0) {
+      e.preventDefault();
+      openAddExpenseModal();
+    } else if (e.key === '/' && state.activeView === 'expenses') {
+      e.preventDefault();
+      $('expense-search')?.focus();
+    }
   });
 }
 

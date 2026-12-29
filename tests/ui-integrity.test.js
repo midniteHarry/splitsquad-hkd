@@ -47,3 +47,14 @@ test('vercel.json configures weekly Monday cron and strict security/noindex head
   assert.equal(headerMap['X-Content-Type-Options'], 'nosniff');
   assert.ok(headerMap['X-Robots-Tag']?.includes('noindex'));
 });
+
+test('v3 production UI checks: no preview/sandbox wording in index.html, pure login gate, and config.js loaded', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  const visibleHtml = html.replace(/<!--[\s\S]*?-->/g, '');
+  assert.equal(/preview mode/i.test(visibleHtml), false, 'index.html must not contain "preview mode" text');
+  assert.equal(/\bsandbox\b/i.test(visibleHtml), false, 'index.html must not contain "sandbox" text');
+  assert.ok(html.includes('<script src="./config.js"></script>'), 'index.html must load ./config.js before app.js');
+  assert.ok(html.includes('class="auth-divider"'), 'Landing page must have clean line breaker divider');
+  assert.ok(html.includes('id="btn-google-oauth"'), 'Landing page must have Continue with Google button');
+  assert.equal(html.includes('demo-account-list'), false, 'Landing page must NEVER display a list of accounts');
+});
