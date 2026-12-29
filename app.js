@@ -1,5 +1,5 @@
 /* ============================================================================
-   SplitSquad HKD — Client Application (Zero-Dependency ES Module)
+   SplitSquad HKD v2 — Client Application (Zero-Dependency ES Module)
    ============================================================================ */
 
 import { downloadStaticBackup, handleStaticApi } from './static-sandbox.js';
@@ -8,16 +8,35 @@ const state = {
   authStatus: null,
   bootstrap: null,
   staticFallback: false,
-  activeView: 'overview',
-  selectedGroupId: 'all', // 'all' | 'direct' | groupId
-  transferMode: 'simplified', // 'simplified' | 'detailed'
+
+  // Auth gate UI state
+  credMode: 'login', // 'login' | 'register'
+
+  // Navigation state
+  activeView: 'overview', // 'overview' | 'group' | 'friend' | 'expenses' | 'fx' | 'admin'
+  activeGroupId: null,
+  activeFriendId: null,
+  overviewGrouping: 'friend', // 'friend' | 'group'
   displayCurrency: 'HKD',
   expandedExpenseIds: new Set(),
+
+  // Add Expense modal state
+  expTargetType: 'group', // 'group' | 'friend'
+  expSelectedFriendId: null,
   splitType: 'equal',
   splitInputs: {}, // userId -> { checked, value }
+
+  // Join Group verified state
+  verifiedJoinGroup: null,
+
+  // Settle Up modal state
+  stlMode: 'net', // 'net' | 'selected'
+  stlDirection: 'iowe', // 'iowe' | 'theyowe'
+  stlSelectedSplitIds: new Set(),
 };
 
 const CATEGORY_LABELS = {
+  '': 'No Category',
   dining: 'Dining & Drinks',
   stay: 'Flights & Stay',
   transport: 'Transport',
@@ -29,6 +48,7 @@ const CATEGORY_LABELS = {
 };
 
 const CATEGORY_ICONS = {
+  '': '<path d="M4 6h16M4 12h16M4 18h10"/>',
   dining: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>',
   stay: '<path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M9 20v-6h6v6"/>',
   transport: '<rect x="3" y="6" width="18" height="11" rx="2"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/><path d="M3 11h18"/>',
@@ -39,9 +59,6 @@ const CATEGORY_ICONS = {
   other: '<circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
 };
 
-// ----------------------------------------------------------------------------
-// Helpers
-// ----------------------------------------------------------------------------
 const $ = (id) => document.getElementById(id);
 
 function escapeHtml(str) {
@@ -59,9 +76,7 @@ function showToast(message, type = 'ok') {
   el.className = `toast ${type === 'error' ? 'error' : ''}`;
   el.textContent = message;
   container.appendChild(el);
-  setTimeout(() => {
-    el.remove();
-  }, 3400);
+  setTimeout(() => el.remove(), 3500);
 }
 
 async function apiFetch(url, options = {}) {
@@ -80,9 +95,7 @@ async function apiFetch(url, options = {}) {
       return handleStaticApi(url, options);
     }
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data.error || `Request failed (${res.status})`);
-    }
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
     return data;
   } catch (err) {
     if (url === '/api/auth/status') {
@@ -93,6 +106,9 @@ async function apiFetch(url, options = {}) {
   }
 }
 
+// ----------------------------------------------------------------------------
+// Lookups & Currency Formatting
+// ----------------------------------------------------------------------------
 function getCurrencyMeta(code) {
   const list = state.bootstrap?.currencies || state.authStatus?.currencies || [];
   return list.find((c) => c.code === code) || { code: 'HKD', symbol: 'HK$', decimals: 2, name: 'Hong Kong Dollar' };
@@ -102,18 +118,16 @@ function getRatesMap() {
   return state.bootstrap?.exchangeRates?.rates || { HKD: 1 };
 }
 
-function convertFromHkdCents(hkdCents, targetCode) {
-  if (!targetCode || targetCode === 'HKD') return hkdCents;
-  const perHkd = Number(getRatesMap()[targetCode]);
-  if (!Number.isFinite(perHkd) || perHkd <= 0) return hkdCents;
-  return Math.round(hkdCents * perHkd);
-}
-
 function getRateToHkd(code) {
   if (!code || code === 'HKD') return 1;
   const perHkd = Number(getRatesMap()[code]);
-  if (!Number.isFinite(perHkd) || perHkd <= 0) return 1;
-  return 1 / perHkd;
+  return Number.isFinite(perHkd) && perHkd > 0 ? 1 / perHkd : 1;
+}
+
+function convertFromHkdCents(hkdCents, targetCode) {
+  if (!targetCode || targetCode === 'HKD') return hkdCents;
+  const perHkd = Number(getRatesMap()[targetCode]);
+  return Number.isFinite(perHkd) && perHkd > 0 ? Math.round(hkdCents * perHkd) : hkdCents;
 }
 
 function formatCents(cents, code = 'HKD') {
@@ -127,22 +141,40 @@ function formatCents(cents, code = 'HKD') {
 }
 
 function formatDisplayFromHkd(hkdCents) {
-  const converted = convertFromHkdCents(hkdCents, state.displayCurrency);
-  return formatCents(converted, state.displayCurrency);
+  return formatCents(convertFromHkdCents(hkdCents, state.displayCurrency), state.displayCurrency);
 }
 
 function formatShortDate(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return String(iso).slice(0, 10);
-  return d.toLocaleDateString('en-HK', { month: 'short', day: 'numeric', year: 'numeric' });
+  return Number.isNaN(d.getTime()) ? String(iso).slice(0, 10) : d.toLocaleDateString('en-HK', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 function formatDateTime(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return String(iso);
-  return d.toLocaleString('en-HK', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleString('en-HK', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function getMasterUser(userId) {
+  if (!state.bootstrap) return null;
+  if (state.bootstrap.currentUser?.id === userId) return state.bootstrap.currentUser;
+  const fr = (state.bootstrap.friends || []).find((f) => f.id === userId);
+  if (fr) return fr;
+  return (state.bootstrap.adminData?.allUsers || []).find((u) => u.id === userId) || null;
+}
+
+/**
+ * Returns the user's preferred name inside `groupId` if present,
+ * otherwise falls back to their Master Display Name.
+ */
+function getDisplayNameInContext(userId, groupId = null) {
+  if (groupId && state.bootstrap) {
+    const g = (state.bootstrap.groups || []).find((x) => x.id === groupId);
+    const m = g?.members?.find((x) => x.userId === userId);
+    if (m?.preferredName) return m.preferredName;
+  }
+  return getMasterUser(userId)?.displayName || 'Friend';
 }
 
 function renderAvatarHtml(user, sizeClass = '') {
@@ -154,116 +186,22 @@ function renderAvatarHtml(user, sizeClass = '') {
 }
 
 // ----------------------------------------------------------------------------
-// Client-side Balance & Debt Simplification (for instant Group Scoping)
-// ----------------------------------------------------------------------------
-function computeScopedBalances() {
-  const { users, expenses, settlements } = state.bootstrap;
-  const scope = state.selectedGroupId;
-
-  const filteredExpenses = expenses.filter((e) => {
-    if (scope === 'all') return true;
-    if (scope === 'direct') return !e.groupId;
-    return e.groupId === scope;
-  });
-
-  const filteredSettlements = settlements.filter((s) => {
-    if (scope === 'all') return true;
-    if (scope === 'direct') return !s.groupId;
-    return s.groupId === scope;
-  });
-
-  const netBalances = {};
-  for (const u of users) netBalances[u.id] = 0;
-
-  const pairMap = new Map();
-  const addPairDelta = (creditor, debtor, cents) => {
-    if (creditor === debtor || cents === 0) return;
-    if (creditor < debtor) {
-      const k = `${creditor}::${debtor}`;
-      pairMap.set(k, (pairMap.get(k) || 0) + cents);
-    } else {
-      const k = `${debtor}::${creditor}`;
-      pairMap.set(k, (pairMap.get(k) || 0) - cents);
-    }
-  };
-
-  let totalSpendHkdCents = 0;
-
-  for (const exp of filteredExpenses) {
-    totalSpendHkdCents += exp.amountHkdCents;
-    netBalances[exp.paidBy] = (netBalances[exp.paidBy] || 0) + exp.amountHkdCents;
-    for (const sp of exp.splits) {
-      netBalances[sp.userId] = (netBalances[sp.userId] || 0) - sp.owedHkdCents;
-      addPairDelta(exp.paidBy, sp.userId, sp.owedHkdCents);
-    }
-  }
-
-  for (const st of filteredSettlements) {
-    netBalances[st.fromUserId] = (netBalances[st.fromUserId] || 0) + st.amountHkdCents;
-    netBalances[st.toUserId] = (netBalances[st.toUserId] || 0) - st.amountHkdCents;
-    addPairDelta(st.fromUserId, st.toUserId, st.amountHkdCents);
-  }
-
-  const pairwiseTransfers = [];
-  for (const [key, delta] of pairMap.entries()) {
-    if (delta === 0) continue;
-    const [u1, u2] = key.split('::');
-    if (delta > 0) pairwiseTransfers.push({ fromUserId: u2, toUserId: u1, amountHkdCents: delta });
-    else pairwiseTransfers.push({ fromUserId: u1, toUserId: u2, amountHkdCents: -delta });
-  }
-  pairwiseTransfers.sort((a, b) => b.amountHkdCents - a.amountHkdCents);
-
-  // Greedy min-cash-flow simplification
-  const creditors = [];
-  const debtors = [];
-  for (const [userId, cents] of Object.entries(netBalances)) {
-    if (cents > 0) creditors.push({ userId, amount: cents });
-    else if (cents < 0) debtors.push({ userId, amount: -cents });
-  }
-
-  const simplifiedTransfers = [];
-  while (creditors.length > 0 && debtors.length > 0) {
-    creditors.sort((a, b) => b.amount - a.amount || a.userId.localeCompare(b.userId));
-    debtors.sort((a, b) => b.amount - a.amount || a.userId.localeCompare(b.userId));
-    const c = creditors[0];
-    const d = debtors[0];
-    const amt = Math.min(c.amount, d.amount);
-    if (amt > 0) simplifiedTransfers.push({ fromUserId: d.userId, toUserId: c.userId, amountHkdCents: amt });
-    c.amount -= amt;
-    d.amount -= amt;
-    if (c.amount === 0) creditors.shift();
-    if (d.amount === 0) debtors.shift();
-  }
-
-  return {
-    filteredExpenses,
-    filteredSettlements,
-    netBalances,
-    pairwiseTransfers,
-    simplifiedTransfers,
-    totalSpendHkdCents,
-  };
-}
-
-// ----------------------------------------------------------------------------
-// Auth Flow & Bootstrapping
+// Initialization & Auth Gate
 // ----------------------------------------------------------------------------
 async function init() {
   bindStaticEvents();
 
-  // Check if returning from Supabase Google OAuth redirect (#access_token=...)
+  // Handle Supabase Google OAuth hash redirect (#access_token=...)
   if (window.location.hash && window.location.hash.includes('access_token=')) {
     const hashParams = new URLSearchParams(window.location.hash.slice(1));
     const accessToken = hashParams.get('access_token');
     if (accessToken) {
       window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
       try {
-        const storedInvite = sessionStorage.getItem('ss_pending_invite') || new URLSearchParams(window.location.search).get('invite') || '';
         await apiFetch('/api/auth/supabase-exchange', {
           method: 'POST',
-          body: JSON.stringify({ accessToken, inviteCode: storedInvite }),
+          body: JSON.stringify({ accessToken }),
         });
-        sessionStorage.removeItem('ss_pending_invite');
       } catch (err) {
         showAuthError(err.message);
       }
@@ -294,30 +232,23 @@ function showAuthError(msg) {
 function renderAuthGate(status) {
   $('app-view').classList.add('hidden');
   $('auth-view').classList.remove('hidden');
+  closeModal('modal-confirm-name');
 
-  const pct = Math.min(100, Math.round((status.activeUsers / status.maxUsers) * 100));
-  $('auth-capacity-label').textContent = `${status.activeUsers} / ${status.maxUsers} slots`;
-  $('auth-capacity-fill').style.width = `${pct}%`;
-
-  const urlInvite = new URLSearchParams(window.location.search).get('invite') || '';
   const banner = $('auth-mode-banner');
-
   if (status.mode === 'supabase') {
-    banner.textContent = 'Production Mode · Supabase PostgreSQL RLS + Google OAuth';
+    banner.textContent = 'Production Mode · Supabase PostgreSQL RLS + Google OAuth & scrypt Auth';
     banner.className = 'mode-banner';
-    $('auth-live-panel').classList.remove('hidden');
-    $('auth-sandbox-panel').classList.add('hidden');
-    if (urlInvite) $('live-invite-code').value = urlInvite;
+    $('auth-live-google').classList.remove('hidden');
+    $('auth-sandbox-google').classList.add('hidden');
+    $('cred-helper-text').textContent =
+      state.credMode === 'login'
+        ? 'Sign in with your username and password.'
+        : 'Create any username & password (no length restriction — e.g. "a" / "123").';
   } else {
-    banner.textContent = 'Interactive Prototype · HKD Sandbox (Connect Supabase on Vercel for live OAuth)';
+    banner.textContent = 'Interactive Prototype · HKD Sandbox (Test Username/PW or Google 1-Click)';
     banner.className = 'mode-banner sandbox';
-    $('auth-live-panel').classList.add('hidden');
-    $('auth-sandbox-panel').classList.remove('hidden');
-
-    if (status.demoInviteHint) {
-      $('reg-invite-hint').textContent = `(sandbox code: ${status.demoInviteHint})`;
-      $('reg-invite').value = urlInvite || status.demoInviteHint;
-    }
+    $('auth-live-google').classList.add('hidden');
+    $('auth-sandbox-google').classList.remove('hidden');
 
     const listEl = $('sandbox-account-list');
     listEl.innerHTML = (status.demoAccounts || [])
@@ -327,7 +258,7 @@ function renderAuthGate(status) {
         ${renderAvatarHtml(acc)}
         <div class="sandbox-account-info">
           <strong>${escapeHtml(acc.displayName)}</strong>
-          <span>${escapeHtml(acc.email)}</span>
+          <span>${escapeHtml(acc.email || (acc.username ? `@${acc.username}` : acc.id))}</span>
         </div>
         <span class="role-chip ${acc.role === 'admin' ? 'admin' : ''}">${acc.role === 'admin' ? 'Admin' : 'Friend'}</span>
       </button>
@@ -361,7 +292,27 @@ async function loadApp() {
   $('app-view').classList.remove('hidden');
 
   populateStaticSelectors();
+
+  // If user is on a view that no longer exists (e.g. left a group or non-admin), reset to Overview
+  if (state.activeView === 'admin' && data.currentUser.role !== 'admin') state.activeView = 'overview';
+  if (state.activeView === 'group' && !data.groups.some((g) => g.id === state.activeGroupId)) {
+    state.activeView = 'overview';
+    state.activeGroupId = null;
+  }
+  if (state.activeView === 'friend' && !data.friends.some((f) => f.id === state.activeFriendId)) {
+    state.activeView = 'overview';
+    state.activeFriendId = null;
+  }
+
   renderAll();
+
+  // 1-step Master Display Name confirmation after first registration (BOTH Google & Username/PW)
+  if (data.currentUser.needsDisplayNameConfirm) {
+    $('confirm-display-name').value = data.currentUser.displayName || '';
+    $('confirm-name-error').classList.add('hidden');
+    openModal('modal-confirm-name');
+    $('confirm-display-name').focus();
+  }
 }
 
 function populateStaticSelectors() {
@@ -370,16 +321,16 @@ function populateStaticSelectors() {
     .map((c) => `<option value="${escapeHtml(c.code)}">${escapeHtml(c.code)} (${escapeHtml(c.symbol)})</option>`)
     .join('');
 
-  const displaySel = $('display-currency-select');
-  displaySel.innerHTML = currencies.map((c) => `<option value="${escapeHtml(c.code)}">${escapeHtml(c.code)}</option>`).join('');
-  displaySel.value = state.displayCurrency;
+  $('display-currency-select').innerHTML = currencies
+    .map((c) => `<option value="${escapeHtml(c.code)}">${escapeHtml(c.code)}</option>`)
+    .join('');
+  $('display-currency-select').value = state.displayCurrency;
 
   $('expense-currency-filter').innerHTML =
     '<option value="all">All Currencies</option>' +
     currencies.map((c) => `<option value="${escapeHtml(c.code)}">${escapeHtml(c.code)}</option>`).join('');
 
   $('exp-currency').innerHTML = optsHtml;
-  $('stl-currency').innerHTML = optsHtml;
   $('grp-currency').innerHTML = optsHtml;
   $('conv-from').innerHTML = currencies
     .filter((c) => c.code !== 'HKD')
@@ -393,189 +344,374 @@ function populateStaticSelectors() {
 // ----------------------------------------------------------------------------
 function renderAll() {
   if (!state.bootstrap) return;
-  const { currentUser, groups, expenses } = state.bootstrap;
+  const { currentUser, groups, friends, expenses, balances } = state.bootstrap;
 
-  // Profile footer
-  $('current-user-avatar').outerHTML = renderAvatarHtml(currentUser, 'sm').replace('class="avatar sm"', 'id="current-user-avatar" class="avatar sm"');
+  // Profile chip at bottom-left (Master Display Name)
+  $('current-user-avatar').outerHTML = renderAvatarHtml(currentUser, 'sm').replace(
+    'class="avatar sm"',
+    'id="current-user-avatar" class="avatar sm"'
+  );
   $('current-user-name').textContent = currentUser.displayName;
-  $('current-user-email').textContent = currentUser.email;
+  $('current-user-sub').textContent = currentUser.email || (currentUser.username ? `@${currentUser.username}` : currentUser.id);
   $('nav-expense-count').textContent = String(expenses.length);
 
-  // Sidebar groups
-  const groupsEl = $('sidebar-groups');
-  const items = [
-    { id: 'all', name: 'All Groups & Splits', meta: '' },
-    ...groups.map((g) => ({ id: g.id, name: g.name, meta: g.defaultCurrency })),
-    { id: 'direct', name: 'Direct 1-on-1 Splits', meta: '' },
-  ];
-  groupsEl.innerHTML = items
-    .map(
-      (item) => `
-    <button type="button" class="group-item ${state.selectedGroupId === item.id ? 'active' : ''}" data-group-id="${escapeHtml(item.id)}">
-      <span class="group-name-wrap">
-        <span class="group-dot"></span>
-        <span>${escapeHtml(item.name)}</span>
-      </span>
-      ${item.meta ? `<span class="tag-pill mono">${escapeHtml(item.meta)}</span>` : ''}
-    </button>
-  `
-    )
-    .join('');
+  // Admin tab strictly hidden for non-admin users!
+  $('nav-admin').classList.toggle('hidden', currentUser.role !== 'admin');
 
-  groupsEl.querySelectorAll('[data-group-id]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.selectedGroupId = btn.dataset.groupId;
-      if (state.activeView !== 'overview' && state.activeView !== 'expenses') {
-        switchView('overview');
-      } else {
-        renderAll();
-      }
-      closeMobileSidebar();
-    });
-  });
+  // Blank onboarding guide when user has 0 groups
+  const hasGroups = groups.length > 0;
+  $('empty-groups-onboarding').classList.toggle('hidden', hasGroups);
+  $('btn-open-new-group').classList.toggle('highlight-pulse', !hasGroups);
+  $('btn-open-add-expense').disabled = !hasGroups;
+  $('btn-open-settle').disabled = friends.length === 0;
 
-  // Topbar headings
-  const viewTitles = {
-    overview: 'Overview',
-    expenses: 'Expenses & Settlements',
-    fx: 'Weekly FX Rates',
-    activity: 'Activity Audit Log',
-    admin: 'Friends & Security',
-  };
-  $('page-title').textContent = viewTitles[state.activeView] || 'Overview';
-
-  if (state.activeView === 'overview' || state.activeView === 'expenses') {
-    if (state.selectedGroupId === 'all') {
-      $('page-subtitle').textContent = `All groups & direct splits · Base HKD (displaying in ${state.displayCurrency})`;
-    } else if (state.selectedGroupId === 'direct') {
-      $('page-subtitle').textContent = `Direct 1-on-1 friend splits · Displaying in ${state.displayCurrency}`;
-    } else {
-      const grp = groups.find((g) => g.id === state.selectedGroupId);
-      $('page-subtitle').textContent = grp ? `${grp.name} — ${grp.description || 'Shared group'}` : 'Group Ledger';
-    }
-  } else if (state.activeView === 'fx') {
-    $('page-subtitle').textContent = 'Automated weekly Monday 00:00 UTC HKD currency feed';
-  } else if (state.activeView === 'activity') {
-    $('page-subtitle').textContent = 'Append-only ledger & authentication audit trail';
-  } else if (state.activeView === 'admin') {
-    $('page-subtitle').textContent = 'Invite-only access control, encryption status & ledger backups';
-  }
-
-  // Render active view
-  renderOverview();
-  renderExpensesView();
-  renderFxView();
-  renderAuditView();
-  renderAdminView();
-}
-
-function renderOverview() {
-  const { currentUser, users, exchangeRates } = state.bootstrap;
-  const usersById = Object.fromEntries(users.map((u) => [u.id, u]));
-  const scoped = computeScopedBalances();
-
-  const myNet = scoped.netBalances[currentUser.id] || 0;
-  let owedToMe = 0;
-  let iOwe = 0;
-  for (const t of scoped.simplifiedTransfers) {
-    if (t.toUserId === currentUser.id) owedToMe += t.amountHkdCents;
-    if (t.fromUserId === currentUser.id) iOwe += t.amountHkdCents;
-  }
-
-  const netEl = $('kpi-net-balance');
-  netEl.textContent = (myNet > 0 ? '+' : '') + formatDisplayFromHkd(myNet);
-  netEl.className = `kpi-value mono ${myNet > 0 ? 'positive' : myNet < 0 ? 'negative' : ''}`;
-  $('kpi-net-note').textContent =
-    myNet > 0 ? 'Friends owe you net' : myNet < 0 ? 'You owe friends net' : 'You are completely settled up';
-
-  $('kpi-owed-to-you').textContent = formatDisplayFromHkd(owedToMe);
-  $('kpi-you-owe').textContent = formatDisplayFromHkd(iOwe);
-  $('kpi-total-spend').textContent = formatDisplayFromHkd(scoped.totalSpendHkdCents);
-  $('kpi-fx-stamp').textContent = `FX synced ${formatShortDate(exchangeRates.fetchedAt)}`;
-  $('balances-currency-tag').textContent = state.displayCurrency;
-
-  // Transfers list (simplified vs detailed)
-  const transfers = state.transferMode === 'simplified' ? scoped.simplifiedTransfers : scoped.pairwiseTransfers;
-  const transfersEl = $('transfers-list');
-  if (transfers.length === 0) {
-    transfersEl.innerHTML = '<div class="empty-state">Everyone is settled up in this view.</div>';
+  // Sidebar FRIENDS section (ABOVE GROUPS)
+  $('sidebar-friends-count').textContent = String(friends.length);
+  const friendsEl = $('sidebar-friends');
+  if (friends.length === 0) {
+    friendsEl.innerHTML = '<div class="muted" style="font-size:12px;padding:4px 10px">Join a group to connect friends</div>';
   } else {
-    transfersEl.innerHTML = transfers
-      .map((t) => {
-        const from = usersById[t.fromUserId];
-        const to = usersById[t.toUserId];
-        const involvesMe = t.fromUserId === currentUser.id || t.toUserId === currentUser.id;
+    friendsEl.innerHTML = friends
+      .map((f) => {
+        const net = balances.byFriend?.[f.id]?.netHkdCents || 0;
+        const badgeCls = net > 0 ? 'positive' : net < 0 ? 'negative' : 'muted';
+        const isActive = state.activeView === 'friend' && state.activeFriendId === f.id;
         return `
-        <div class="transfer-row ${involvesMe ? 'involves-me' : ''}">
-          <div class="transfer-parties">
-            ${renderAvatarHtml(from, 'sm')}
-            <div class="transfer-text">
-              <strong>${escapeHtml(from?.displayName || 'Friend')}</strong> pays <strong>${escapeHtml(to?.displayName || 'Friend')}</strong>
-            </div>
-          </div>
-          <div class="transfer-right">
-            <span class="transfer-amount mono ${t.toUserId === currentUser.id ? 'positive' : t.fromUserId === currentUser.id ? 'negative' : ''}">
-              ${escapeHtml(formatDisplayFromHkd(t.amountHkdCents))}
-            </span>
-            <button type="button" class="btn btn-secondary btn-sm" data-quick-settle="${escapeHtml(t.fromUserId)}|${escapeHtml(t.toUserId)}|${t.amountHkdCents}">
-              Settle
-            </button>
-          </div>
-        </div>
+        <button type="button" class="group-item ${isActive ? 'active' : ''}" data-open-friend="${escapeHtml(f.id)}">
+          <span class="group-name-wrap">
+            ${renderAvatarHtml(f, 'sm').replace('width:32px', '')}
+            <span>${escapeHtml(f.displayName)}</span>
+          </span>
+          <span class="mono ${badgeCls}" style="font-size:11.5px;font-weight:700">${net === 0 ? '0' : (net > 0 ? '+' : '') + escapeHtml(formatDisplayFromHkd(net))}</span>
+        </button>
       `;
       })
       .join('');
-
-    transfersEl.querySelectorAll('[data-quick-settle]').forEach((btn) => {
+    friendsEl.querySelectorAll('[data-open-friend]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const [fromId, toId, hkdCents] = btn.dataset.quickSettle.split('|');
-        openSettleModal({ fromUserId: fromId, toUserId: toId, amountHkdCents: Number(hkdCents) });
+        state.activeFriendId = btn.dataset.openFriend;
+        state.activeGroupId = null;
+        switchView('friend');
       });
     });
   }
 
-  // Friend Net Balances
-  const sortedUsers = [...users]
-    .filter((u) => u.isActive)
-    .sort((a, b) => (scoped.netBalances[b.id] || 0) - (scoped.netBalances[a.id] || 0));
+  // Sidebar GROUPS section (BELOW FRIENDS)
+  const groupsEl = $('sidebar-groups');
+  if (groups.length === 0) {
+    groupsEl.innerHTML = '<div class="muted" style="font-size:12px;padding:4px 10px">No groups yet — click + New</div>';
+  } else {
+    groupsEl.innerHTML = groups
+      .map((g) => {
+        const myNick = g.members.find((m) => m.userId === currentUser.id)?.preferredName || currentUser.displayName;
+        const isActive = state.activeView === 'group' && state.activeGroupId === g.id;
+        return `
+        <button type="button" class="group-item ${isActive ? 'active' : ''}" data-open-group="${escapeHtml(g.id)}">
+          <span class="group-name-wrap">
+            <span class="group-dot"></span>
+            <span>${escapeHtml(g.name)}</span>
+          </span>
+          <span class="tag-pill" title="Your preferred name in this group">${escapeHtml(myNick)}</span>
+        </button>
+      `;
+      })
+      .join('');
+    groupsEl.querySelectorAll('[data-open-group]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.activeGroupId = btn.dataset.openGroup;
+        state.activeFriendId = null;
+        switchView('group');
+      });
+    });
+  }
 
-  $('member-balances-list').innerHTML = sortedUsers
-    .map((u) => {
-      const bal = scoped.netBalances[u.id] || 0;
-      const cls = bal > 0 ? 'pos' : bal < 0 ? 'neg' : 'zero';
-      const label = bal > 0 ? 'gets back' : bal < 0 ? 'owes' : 'settled';
-      return `
-      <div class="member-balance-row">
-        <div class="member-balance-left">
-          ${renderAvatarHtml(u, 'sm')}
-          <div>
-            <strong>${escapeHtml(u.displayName)}${u.id === currentUser.id ? ' (You)' : ''}</strong>
-            <span>${label}</span>
+  // Active nav highlight & visible section
+  document.querySelectorAll('.nav-item[data-view]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.view === state.activeView);
+  });
+  document.querySelectorAll('.view-section').forEach((sec) => {
+    sec.classList.toggle('hidden', sec.id !== `view-${state.activeView}`);
+  });
+
+  // Topbar headings
+  if (state.activeView === 'overview') {
+    $('page-title').textContent = 'Overview';
+    $('page-subtitle').textContent = `Account-to-account balances across ${groups.length} group${groups.length === 1 ? '' : 's'} · Displaying in ${state.displayCurrency}`;
+  } else if (state.activeView === 'group') {
+    const g = groups.find((x) => x.id === state.activeGroupId);
+    $('page-title').textContent = g ? g.name : 'Group';
+    $('page-subtitle').textContent = g ? `Group ledger · Your nickname: ${getDisplayNameInContext(currentUser.id, g.id)}` : '';
+  } else if (state.activeView === 'friend') {
+    const f = friends.find((x) => x.id === state.activeFriendId);
+    $('page-title').textContent = f ? f.displayName : 'Friend';
+    $('page-subtitle').textContent = 'Account-to-account 1-on-1 & shared group balances';
+  } else if (state.activeView === 'expenses') {
+    $('page-title').textContent = 'Expenses & Settlements';
+    $('page-subtitle').textContent = `All group & 1-on-1 transactions · Displaying in ${state.displayCurrency}`;
+  } else if (state.activeView === 'fx') {
+    $('page-title').textContent = 'Weekly FX Rates';
+    $('page-subtitle').textContent = 'Automated weekly Monday 00:00 UTC HKD currency feed';
+  } else if (state.activeView === 'admin') {
+    $('page-title').textContent = 'Admin & Security';
+    $('page-subtitle').textContent = 'Admin-only access controls, password reset, audit log & backups';
+  }
+
+  renderOverview();
+  if (state.activeView === 'group') renderGroupDetailView();
+  if (state.activeView === 'friend') renderFriendDetailView();
+  renderExpensesView();
+  renderFxView();
+  if (currentUser.role === 'admin') renderAdminView();
+}
+
+// ----------------------------------------------------------------------------
+// View 1: Overview (Account-to-Account Balances by Friend & Group)
+// ----------------------------------------------------------------------------
+function renderOverview() {
+  const { balances, friends, groups, expenses, exchangeRates, currentUser } = state.bootstrap;
+  const groupsById = Object.fromEntries(groups.map((g) => [g.id, g]));
+  const friendsById = Object.fromEntries(friends.map((f) => [f.id, f]));
+
+  const netEl = $('kpi-net-balance');
+  netEl.textContent = (balances.myNetHkdCents > 0 ? '+' : '') + formatDisplayFromHkd(balances.myNetHkdCents);
+  netEl.className = `kpi-value mono ${balances.myNetHkdCents > 0 ? 'positive' : balances.myNetHkdCents < 0 ? 'negative' : ''}`;
+  $('kpi-net-note').textContent =
+    balances.myNetHkdCents > 0 ? 'Net amount to collect' : balances.myNetHkdCents < 0 ? 'Net amount you owe' : 'You are all settled up';
+
+  $('kpi-owed-to-you').textContent = formatDisplayFromHkd(balances.myToCollectHkdCents);
+  $('kpi-you-owe').textContent = formatDisplayFromHkd(balances.myYouOweHkdCents);
+  $('kpi-total-spend').textContent = formatDisplayFromHkd(balances.totalSpendHkdCents);
+  $('kpi-fx-stamp').textContent = `FX synced ${formatShortDate(exchangeRates.fetchedAt)}`;
+
+  const listEl = $('overview-balances-list');
+  const openFriends = Object.values(balances.byFriend || {}).filter(
+    (fb) => fb.pendingIOweSplits.length > 0 || fb.pendingTheyOweSplits.length > 0
+  );
+
+  if (openFriends.length === 0) {
+    listEl.innerHTML =
+      groups.length === 0
+        ? '<div class="empty-state">Create or join a group using <strong>+ New</strong> to start tracking shared expenses.</div>'
+        : '<div class="empty-state">All balances across your groups and 1-on-1 splits are completely settled!</div>';
+  } else if (state.overviewGrouping === 'friend') {
+    openFriends.sort((a, b) => Math.abs(b.netHkdCents) - Math.abs(a.netHkdCents));
+    listEl.innerHTML = openFriends
+      .map((fb) => {
+        const friend = friendsById[fb.friendId] || getMasterUser(fb.friendId);
+        const net = fb.netHkdCents;
+        const statusText =
+          net > 0
+            ? `owes you ${formatDisplayFromHkd(net)} net`
+            : net < 0
+            ? `you owe ${formatDisplayFromHkd(-net)} net`
+            : 'mutually offsetting pending items (HK$0 net)';
+        const badgeCls = net > 0 ? 'pos' : net < 0 ? 'neg' : 'zero';
+
+        const chips = (fb.byContext || [])
+          .map((ctx) => {
+            const gName = ctx.groupId ? groupsById[ctx.groupId]?.name || 'Group' : '1-on-1 Friend';
+            const nick = ctx.groupId ? getDisplayNameInContext(fb.friendId, ctx.groupId) : friend?.displayName;
+            const amtCls = ctx.netHkdCents > 0 ? 'positive' : ctx.netHkdCents < 0 ? 'negative' : 'muted';
+            const dir = ctx.netHkdCents > 0 ? `collect ${formatDisplayFromHkd(ctx.netHkdCents)}` : ctx.netHkdCents < 0 ? `owe ${formatDisplayFromHkd(-ctx.netHkdCents)}` : 'offset';
+            return `<span class="ctx-chip"><strong>${escapeHtml(gName)}</strong> (${escapeHtml(nick)}): <span class="mono ${amtCls}">${escapeHtml(dir)}</span></span>`;
+          })
+          .join('');
+
+        return `
+        <div class="acct-bal-card">
+          <div class="acct-bal-head">
+            <div class="acct-bal-left">
+              ${renderAvatarHtml(friend, 'sm')}
+              <div>
+                <strong style="font-size:14.5px">${escapeHtml(friend?.displayName || 'Friend')}</strong>
+                <div class="muted" style="font-size:12.5px">${escapeHtml(statusText)}</div>
+              </div>
+            </div>
+            <div class="acct-bal-right">
+              <span class="balance-badge ${badgeCls}">${net > 0 ? '+' : ''}${escapeHtml(formatDisplayFromHkd(net))}</span>
+              <button type="button" class="btn btn-primary btn-sm" data-settle-friend="${escapeHtml(fb.friendId)}">Settle Up</button>
+            </div>
           </div>
+          <div class="acct-context-chips">${chips}</div>
         </div>
-        <span class="balance-badge ${cls}">${bal > 0 ? '+' : ''}${escapeHtml(formatDisplayFromHkd(bal))}</span>
-      </div>
+      `;
+      })
+      .join('');
+  } else {
+    // Grouped by Group (and 1-on-1)
+    const buckets = new Map();
+    for (const fb of openFriends) {
+      for (const ctx of fb.byContext || []) {
+        const key = ctx.groupId || '__direct__';
+        if (!buckets.has(key)) buckets.set(key, { groupId: ctx.groupId, items: [] });
+        buckets.get(key).items.push({ friendId: fb.friendId, ...ctx });
+      }
+    }
+
+    listEl.innerHTML = Array.from(buckets.values())
+      .map((bucket) => {
+        const gName = bucket.groupId ? groupsById[bucket.groupId]?.name || 'Group' : '1-on-1 Friend Splits';
+        const myNick = bucket.groupId ? getDisplayNameInContext(currentUser.id, bucket.groupId) : currentUser.displayName;
+        const rows = bucket.items
+          .map((item) => {
+            const friend = friendsById[item.friendId] || getMasterUser(item.friendId);
+            const nick = bucket.groupId ? getDisplayNameInContext(item.friendId, bucket.groupId) : friend?.displayName;
+            const cls = item.netHkdCents > 0 ? 'pos' : item.netHkdCents < 0 ? 'neg' : 'zero';
+            return `
+            <div class="member-balance-row">
+              <div class="member-balance-left">
+                ${renderAvatarHtml(friend, 'sm')}
+                <div>
+                  <strong>${escapeHtml(nick)}</strong>
+                  <span>${escapeHtml(friend?.displayName || '')} · ${item.pendingCount} pending item${item.pendingCount === 1 ? '' : 's'}</span>
+                </div>
+              </div>
+              <div class="acct-bal-right">
+                <span class="balance-badge ${cls}">${item.netHkdCents > 0 ? '+' : ''}${escapeHtml(formatDisplayFromHkd(item.netHkdCents))}</span>
+                <button type="button" class="btn btn-secondary btn-sm" data-settle-friend="${escapeHtml(item.friendId)}">Settle</button>
+              </div>
+            </div>
+          `;
+          })
+          .join('');
+        return `
+        <div class="acct-bal-card">
+          <div class="acct-bal-head" style="margin-bottom:8px">
+            <strong>${escapeHtml(gName)}</strong>
+            ${bucket.groupId ? `<span class="tag-pill">Your nickname: ${escapeHtml(myNick)}</span>` : '<span class="tag-pill">Direct 1-on-1</span>'}
+          </div>
+          ${rows}
+        </div>
+      `;
+      })
+      .join('');
+  }
+
+  listEl.querySelectorAll('[data-settle-friend]').forEach((btn) => {
+    btn.addEventListener('click', () => openSettleModal(btn.dataset.settleFriend));
+  });
+
+  renderExpenseListInto($('recent-expenses-list'), expenses.slice(0, 6), null);
+}
+
+// ----------------------------------------------------------------------------
+// View 2: Group Detail View
+// ----------------------------------------------------------------------------
+function renderGroupDetailView() {
+  const { groups, expenses, currentUser } = state.bootstrap;
+  const g = groups.find((x) => x.id === state.activeGroupId);
+  if (!g) return;
+
+  const isCreatorOrAdmin = g.createdBy === currentUser.id || currentUser.role === 'admin';
+  $('grp-detail-name').textContent = g.name;
+  $('grp-detail-currency').textContent = g.defaultCurrency || 'HKD';
+  $('grp-detail-desc').textContent = g.description || 'Shared group expenses & per-group preferred names';
+  $('grp-detail-code').textContent = g.joinCode;
+  $('btn-rotate-group-code').classList.toggle('hidden', !isCreatorOrAdmin);
+
+  $('grp-detail-members').innerHTML = (g.members || [])
+    .map((m) => {
+      const master = getMasterUser(m.userId);
+      const isMe = m.userId === currentUser.id;
+      const canKick = isCreatorOrAdmin && !isMe;
+      return `
+      <span class="member-nick-chip">
+        <strong>${escapeHtml(m.preferredName)}</strong>
+        ${master && master.displayName !== m.preferredName ? `<span class="nick-master">(${escapeHtml(master.displayName)})</span>` : ''}
+        ${isMe ? '<span class="tag-pill">You</span>' : ''}
+        ${canKick ? `<button type="button" class="kick-x" title="Remove member" data-kick-member="${escapeHtml(m.userId)}">×</button>` : ''}
+      </span>
     `;
     })
     .join('');
 
-  // Recent expenses (top 5)
-  renderExpenseListInto($('recent-expenses-list'), scoped.filteredExpenses.slice(0, 5));
+  $('grp-detail-members').querySelectorAll('[data-kick-member]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const uid = btn.dataset.kickMember;
+      if (!window.confirm('Remove this member from the group? (Requires HK$0.00 unsettled balance in this group.)')) return;
+      try {
+        await apiFetch(`/api/groups/${encodeURIComponent(g.id)}/members/${encodeURIComponent(uid)}`, { method: 'DELETE' });
+        showToast('Member removed from group.');
+        await loadApp();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+
+  const grpExpenses = expenses.filter((e) => e.groupId === g.id);
+  const sumHkd = grpExpenses.reduce((acc, e) => acc + e.amountHkdCents, 0);
+  $('grp-expenses-summary').textContent = `${grpExpenses.length} expense${grpExpenses.length === 1 ? '' : 's'} totaling ${formatDisplayFromHkd(sumHkd)} (showing group preferred names)`;
+  renderExpenseListInto($('grp-expenses-list'), grpExpenses, g.id);
 }
 
+// ----------------------------------------------------------------------------
+// View 3: Friend Detail View (1-on-1 + Shared Group Breakdown)
+// ----------------------------------------------------------------------------
+function renderFriendDetailView() {
+  const { friends, groups, expenses, settlements, balances, currentUser } = state.bootstrap;
+  const friend = friends.find((f) => f.id === state.activeFriendId);
+  if (!friend) return;
+
+  const groupsById = Object.fromEntries(groups.map((g) => [g.id, g]));
+  $('frd-detail-avatar').outerHTML = renderAvatarHtml(friend).replace('class="avatar "', 'id="frd-detail-avatar" class="avatar"');
+  $('frd-detail-name').textContent = friend.displayName;
+  $('frd-detail-shared').textContent =
+    'Shared groups: ' +
+    (friend.sharedGroups || []).map((sg) => `${sg.groupName} (${sg.preferredName})`).join(' · ');
+
+  const fb = balances.byFriend?.[friend.id] || { netHkdCents: 0, byContext: [], pendingIOweSplits: [], pendingTheyOweSplits: [] };
+  const netEl = $('frd-detail-net');
+  netEl.textContent = (fb.netHkdCents > 0 ? '+' : '') + formatDisplayFromHkd(fb.netHkdCents);
+  netEl.className = `mono ${fb.netHkdCents > 0 ? 'positive' : fb.netHkdCents < 0 ? 'negative' : ''}`;
+
+  const breakdownEl = $('frd-context-breakdown');
+  if (!fb.byContext || fb.byContext.length === 0) {
+    breakdownEl.innerHTML = '<span class="muted" style="font-size:12.5px">All settled up between your accounts.</span>';
+  } else {
+    breakdownEl.innerHTML = fb.byContext
+      .map((ctx) => {
+        const label = ctx.groupId ? groupsById[ctx.groupId]?.name || 'Group' : '1-on-1 Splits';
+        const cls = ctx.netHkdCents > 0 ? 'positive' : ctx.netHkdCents < 0 ? 'negative' : 'muted';
+        return `<span class="ctx-chip"><strong>${escapeHtml(label)}</strong>: <span class="mono ${cls}">${ctx.netHkdCents > 0 ? '+' : ''}${escapeHtml(formatDisplayFromHkd(ctx.netHkdCents))}</span> (${ctx.pendingCount} open)</span>`;
+      })
+      .join('');
+  }
+
+  // Expenses directly between currentUser and friend (either 1-on-1 or shared group where one paid and the other split)
+  const relExpenses = expenses.filter((e) => {
+    const involvedMe = e.paidBy === currentUser.id || e.splits.some((s) => s.userId === currentUser.id);
+    const involvedFriend = e.paidBy === friend.id || e.splits.some((s) => s.userId === friend.id);
+    if (!involvedMe || !involvedFriend) return false;
+    return e.paidBy === currentUser.id || e.paidBy === friend.id;
+  });
+  renderExpenseListInto($('frd-expenses-list'), relExpenses, null);
+
+  const relSettlements = settlements.filter(
+    (s) =>
+      (s.fromUserId === currentUser.id && s.toUserId === friend.id) ||
+      (s.fromUserId === friend.id && s.toUserId === currentUser.id)
+  );
+  renderSettlementListInto($('frd-settlements-list'), relSettlements);
+}
+
+// ----------------------------------------------------------------------------
+// View 4: All Expenses & Settlements
+// ----------------------------------------------------------------------------
 function renderExpensesView() {
-  const scoped = computeScopedBalances();
+  const { expenses, settlements } = state.bootstrap;
   const query = ($('expense-search')?.value || '').trim().toLowerCase();
   const catFilter = $('expense-category-filter')?.value || 'all';
   const curFilter = $('expense-currency-filter')?.value || 'all';
-  const usersById = Object.fromEntries(state.bootstrap.users.map((u) => [u.id, u]));
 
-  const filtered = scoped.filteredExpenses.filter((exp) => {
-    if (catFilter !== 'all' && exp.category !== catFilter) return false;
+  const filtered = expenses.filter((exp) => {
+    if (catFilter === 'none' && exp.category) return false;
+    if (catFilter !== 'all' && catFilter !== 'none' && exp.category !== catFilter) return false;
     if (curFilter !== 'all' && exp.currency !== curFilter) return false;
     if (query) {
-      const payerName = (usersById[exp.paidBy]?.displayName || '').toLowerCase();
-      const hay = `${exp.description} ${payerName} ${exp.note || ''} ${exp.currency}`.toLowerCase();
+      const payerName = getDisplayNameInContext(exp.paidBy, exp.groupId).toLowerCase();
+      const payerMaster = (getMasterUser(exp.paidBy)?.displayName || '').toLowerCase();
+      const hay = `${exp.description} ${payerName} ${payerMaster} ${exp.note || ''} ${exp.currency}`.toLowerCase();
       if (!hay.includes(query)) return false;
     }
     return true;
@@ -583,92 +719,72 @@ function renderExpensesView() {
 
   const sumHkd = filtered.reduce((acc, e) => acc + e.amountHkdCents, 0);
   $('expenses-table-summary').textContent = `${filtered.length} expense${filtered.length === 1 ? '' : 's'} totaling ${formatDisplayFromHkd(sumHkd)}`;
-  renderExpenseListInto($('all-expenses-list'), filtered);
-
-  // Settlements list
-  const stEl = $('all-settlements-list');
-  if (scoped.filteredSettlements.length === 0) {
-    stEl.innerHTML = '<div class="empty-state">No settlements recorded yet in this view.</div>';
-  } else {
-    stEl.innerHTML = scoped.filteredSettlements
-      .map((s) => {
-        const from = usersById[s.fromUserId];
-        const to = usersById[s.toUserId];
-        return `
-        <div class="ledger-item">
-          <div class="ledger-row">
-            <div class="ledger-left">
-              <span class="cat-badge settlement">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
-              </span>
-              <div class="ledger-title-wrap">
-                <div class="ledger-title">
-                  ${escapeHtml(from?.displayName || 'Friend')} settled with ${escapeHtml(to?.displayName || 'Friend')}
-                  <span class="tag-pill">${escapeHtml(s.paymentMethod)}</span>
-                </div>
-                <div class="ledger-meta">${escapeHtml(formatShortDate(s.settledAt))}${s.note ? ` · Note: ${escapeHtml(s.note)}` : ''}</div>
-              </div>
-            </div>
-            <div class="ledger-right">
-              <div class="ledger-amounts">
-                <strong class="mono positive">${escapeHtml(formatDisplayFromHkd(s.amountHkdCents))}</strong>
-                ${s.currency !== 'HKD' ? `<span class="mono">${escapeHtml(formatCents(s.amountCents, s.currency))}</span>` : '<span class="mono">Settled in HKD</span>'}
-              </div>
-            </div>
-          </div>
-        </div>
-      `;
-      })
-      .join('');
-  }
+  renderExpenseListInto($('all-expenses-list'), filtered, null);
+  renderSettlementListInto($('all-settlements-list'), settlements);
 }
 
-function renderExpenseListInto(container, list) {
+function renderExpenseListInto(container, list, forcedGroupId = null) {
   if (!list || list.length === 0) {
-    container.innerHTML = '<div class="empty-state">No expenses match this filter yet. Click "+ Add Expense" to log one.</div>';
+    container.innerHTML = '<div class="empty-state">No expenses here yet. Click "+ Add Expense" to record one.</div>';
     return;
   }
 
-  const { users, groups, currentUser } = state.bootstrap;
-  const usersById = Object.fromEntries(users.map((u) => [u.id, u]));
+  const { groups, currentUser } = state.bootstrap;
   const groupsById = Object.fromEntries(groups.map((g) => [g.id, g]));
 
   container.innerHTML = list
     .map((exp) => {
-      const payer = usersById[exp.paidBy];
+      const ctxGroupId = forcedGroupId ?? exp.groupId;
+      const payerLabel = getDisplayNameInContext(exp.paidBy, ctxGroupId);
       const grp = exp.groupId ? groupsById[exp.groupId] : null;
       const mySplit = exp.splits.find((s) => s.userId === currentUser.id);
+
       let myImpactText = 'Not involved';
       let myImpactClass = 'muted';
       if (exp.paidBy === currentUser.id) {
-        const lent = exp.amountHkdCents - (mySplit?.owedHkdCents || 0);
-        myImpactText = `You lent ${formatDisplayFromHkd(lent)}`;
-        myImpactClass = 'positive';
+        const unpaidToMe = exp.splits
+          .filter((s) => s.userId !== currentUser.id && !s.settledBySettlementId)
+          .reduce((acc, s) => acc + s.owedHkdCents, 0);
+        const totalLent = exp.amountHkdCents - (mySplit?.owedHkdCents || 0);
+        if (unpaidToMe === 0 && totalLent > 0) {
+          myImpactText = `All settled (${formatDisplayFromHkd(totalLent)})`;
+          myImpactClass = 'muted';
+        } else {
+          myImpactText = `Collect ${formatDisplayFromHkd(unpaidToMe)}`;
+          myImpactClass = 'positive';
+        }
       } else if (mySplit && mySplit.owedHkdCents > 0) {
-        myImpactText = `You owe ${formatDisplayFromHkd(mySplit.owedHkdCents)}`;
-        myImpactClass = 'negative';
+        if (mySplit.settledBySettlementId) {
+          myImpactText = `Paid (${formatDisplayFromHkd(mySplit.owedHkdCents)})`;
+          myImpactClass = 'muted';
+        } else {
+          myImpactText = `You owe ${formatDisplayFromHkd(mySplit.owedHkdCents)}`;
+          myImpactClass = 'negative';
+        }
       }
 
       const isExpanded = state.expandedExpenseIds.has(exp.id);
-      const canDelete = exp.createdBy === currentUser.id || exp.paidBy === currentUser.id || currentUser.role === 'admin';
-      const iconPath = CATEGORY_ICONS[exp.category] || CATEGORY_ICONS.other;
+      const hasSettledSplits = exp.splits.some((s) => s.settledBySettlementId);
+      const canDelete = (exp.createdBy === currentUser.id || exp.paidBy === currentUser.id || currentUser.role === 'admin') && !hasSettledSplits;
+      const iconPath = CATEGORY_ICONS[exp.category || ''] || CATEGORY_ICONS[''];
 
       return `
       <div class="ledger-item" data-expense-card="${escapeHtml(exp.id)}">
         <div class="ledger-row">
           <div class="ledger-left" style="cursor:pointer" data-toggle-exp="${escapeHtml(exp.id)}">
-            <span class="cat-badge" title="${escapeHtml(CATEGORY_LABELS[exp.category] || 'Expense')}">
+            <span class="cat-badge" title="${escapeHtml(CATEGORY_LABELS[exp.category || ''] || 'Expense')}">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">${iconPath}</svg>
             </span>
             <div class="ledger-title-wrap">
               <div class="ledger-title">
                 <span>${escapeHtml(exp.description)}</span>
-                ${grp ? `<span class="tag-pill">${escapeHtml(grp.name)}</span>` : '<span class="tag-pill">Direct 1-on-1</span>'}
+                ${grp ? `<span class="tag-pill">${escapeHtml(grp.name)}</span>` : '<span class="tag-pill">1-on-1 Friend</span>'}
+                ${exp.category ? `<span class="tag-pill">${escapeHtml(CATEGORY_LABELS[exp.category] || exp.category)}</span>` : ''}
                 ${exp.currency !== 'HKD' ? `<span class="tag-pill fx mono">${escapeHtml(exp.currency)} locked</span>` : ''}
                 ${exp.noteEncrypted ? '<span class="tag-pill enc">Encrypted note</span>' : ''}
               </div>
               <div class="ledger-meta">
-                ${escapeHtml(formatShortDate(exp.expenseDate))} · Paid by <strong>${escapeHtml(payer?.displayName || 'Friend')}</strong> · ${escapeHtml(exp.splitType)} split (${exp.splits.length} friends)
+                ${escapeHtml(formatShortDate(exp.expenseDate))} · Paid by <strong>${escapeHtml(payerLabel)}</strong> · ${escapeHtml(exp.splitType)} split
               </div>
             </div>
           </div>
@@ -677,9 +793,9 @@ function renderExpenseListInto(container, list) {
               <strong class="mono">${escapeHtml(formatCents(exp.amountCents, exp.currency))}</strong>
               <span class="mono">${exp.currency !== 'HKD' ? `≈ ${escapeHtml(formatCents(exp.amountHkdCents, 'HKD'))}` : 'HKD'}</span>
             </div>
-            <div class="ledger-amounts" style="min-width:120px">
+            <div class="ledger-amounts" style="min-width:130px">
               <strong class="mono ${myImpactClass}" style="font-size:12.5px">${escapeHtml(myImpactText)}</strong>
-              <span><button type="button" class="text-btn" style="padding:0;font-size:11.5px" data-toggle-exp="${escapeHtml(exp.id)}">${isExpanded ? 'Hide split' : 'View split'}</button></span>
+              <span><button type="button" class="text-btn" style="padding:0;font-size:11.5px" data-toggle-exp="${escapeHtml(exp.id)}">${isExpanded ? 'Hide splits' : 'View splits'}</button></span>
             </div>
           </div>
         </div>
@@ -689,13 +805,25 @@ function renderExpenseListInto(container, list) {
           <div class="ledger-splits-detail">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap">
               <span class="muted">Locked FX: <strong class="mono">1 ${escapeHtml(exp.currency)} = HK$${Number(exp.fxRateToHkd).toFixed(5)}</strong></span>
-              ${canDelete ? `<button type="button" class="btn btn-danger-ghost" data-delete-exp="${escapeHtml(exp.id)}">Delete Expense</button>` : ''}
+              ${
+                canDelete
+                  ? `<button type="button" class="btn btn-danger-ghost" data-delete-exp="${escapeHtml(exp.id)}">Delete Expense</button>`
+                  : hasSettledSplits
+                  ? '<span class="muted" style="font-size:11.5px">Contains settled splits (undo settlement first to delete)</span>'
+                  : ''
+              }
             </div>
             <div class="splits-grid">
               ${exp.splits
                 .map((s) => {
-                  const u = usersById[s.userId];
-                  return `<span class="split-chip">${escapeHtml(u?.displayName || 'Friend')}: <strong class="mono">${escapeHtml(formatCents(s.owedHkdCents, 'HKD'))}</strong></span>`;
+                  const name = getDisplayNameInContext(s.userId, ctxGroupId);
+                  const isPayer = s.userId === exp.paidBy;
+                  const pill = isPayer
+                    ? '<span class="tag-pill">Payer</span>'
+                    : s.settledBySettlementId
+                    ? '<span class="split-status-pill settled">Settled</span>'
+                    : '<span class="split-status-pill pending">Pending</span>';
+                  return `<span class="split-chip">${escapeHtml(name)}: <strong class="mono">${escapeHtml(formatCents(s.owedHkdCents, 'HKD'))}</strong> ${pill}</span>`;
                 })
                 .join('')}
             </div>
@@ -714,21 +842,17 @@ function renderExpenseListInto(container, list) {
       const id = el.dataset.toggleExp;
       if (state.expandedExpenseIds.has(id)) state.expandedExpenseIds.delete(id);
       else state.expandedExpenseIds.add(id);
-      renderOverview();
-      renderExpensesView();
+      renderAll();
     });
   });
 
   container.querySelectorAll('[data-delete-exp]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const id = btn.dataset.deleteExp;
-      if (!window.confirm('Delete this expense? Balances will recalculate immediately and an audit log entry will be recorded.')) {
-        return;
-      }
+      if (!window.confirm('Delete this expense? Balances will recalculate immediately.')) return;
       try {
-        await apiFetch(`/api/expenses/${encodeURIComponent(id)}`, { method: 'DELETE' });
-        state.expandedExpenseIds.delete(id);
-        showToast('Expense deleted and balances updated.');
+        await apiFetch(`/api/expenses/${encodeURIComponent(btn.dataset.deleteExp)}`, { method: 'DELETE' });
+        state.expandedExpenseIds.delete(btn.dataset.deleteExp);
+        showToast('Expense deleted.');
         await loadApp();
       } catch (err) {
         showToast(err.message, 'error');
@@ -737,18 +861,69 @@ function renderExpenseListInto(container, list) {
   });
 }
 
+function renderSettlementListInto(container, list) {
+  if (!list || list.length === 0) {
+    container.innerHTML = '<div class="empty-state">No settlements recorded yet.</div>';
+    return;
+  }
+
+  container.innerHTML = list
+    .map((s) => {
+      const fromName = getMasterUser(s.fromUserId)?.displayName || 'Friend';
+      const toName = getMasterUser(s.toUserId)?.displayName || 'Friend';
+      const modeLabel = s.settlementMode === 'selected' ? `Selected (${s.settledSplitIds.length} item${s.settledSplitIds.length === 1 ? '' : 's'})` : `Net Settlement (${s.settledSplitIds.length} cleared)`;
+      return `
+      <div class="ledger-item">
+        <div class="ledger-row">
+          <div class="ledger-left">
+            <span class="cat-badge settlement">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+            </span>
+            <div class="ledger-title-wrap">
+              <div class="ledger-title">
+                <span>${escapeHtml(fromName)} paid ${escapeHtml(toName)}</span>
+                <span class="tag-pill">${escapeHtml(s.paymentMethod)}</span>
+                <span class="tag-pill enc">${escapeHtml(modeLabel)}</span>
+              </div>
+              <div class="ledger-meta">${escapeHtml(formatDateTime(s.settledAt))}${s.note ? ` · Note: ${escapeHtml(s.note)}` : ''}</div>
+            </div>
+          </div>
+          <div class="ledger-right">
+            <div class="ledger-amounts">
+              <strong class="mono positive">${escapeHtml(formatDisplayFromHkd(s.amountHkdCents))}</strong>
+              <span class="mono">HKD</span>
+            </div>
+            <button type="button" class="btn btn-danger-ghost" data-undo-settlement="${escapeHtml(s.id)}">Undo</button>
+          </div>
+        </div>
+      </div>
+    `;
+    })
+    .join('');
+
+  container.querySelectorAll('[data-undo-settlement]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!window.confirm('Undo this settlement? All linked transactions will return to Pending status.')) return;
+      try {
+        await apiFetch(`/api/settlements/${encodeURIComponent(btn.dataset.undoSettlement)}`, { method: 'DELETE' });
+        showToast('Settlement undone — linked items reopened.');
+        await loadApp();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+}
+
+// ----------------------------------------------------------------------------
+// View 5: Weekly FX Rates
+// ----------------------------------------------------------------------------
 function renderFxView() {
   const { exchangeRates, currencies, currentUser } = state.bootstrap;
   $('fx-meta-line').textContent = `${exchangeRates.source} · Last synced ${formatDateTime(exchangeRates.fetchedAt)} · Next cron ${formatShortDate(exchangeRates.nextRefreshAt)}`;
 
   const refreshBtn = $('btn-refresh-fx');
-  if (currentUser.role !== 'admin') {
-    refreshBtn.disabled = true;
-    refreshBtn.title = 'Admin only';
-  } else {
-    refreshBtn.disabled = false;
-    refreshBtn.title = 'Fetch latest HKD rates now';
-  }
+  refreshBtn.classList.toggle('hidden', currentUser.role !== 'admin');
 
   $('fx-rates-grid').innerHTML = currencies
     .map((c) => {
@@ -779,64 +954,35 @@ function updateConverterPreview() {
   $('conv-rate-detail').textContent = `1 ${code} = HK$${rateToHkd.toFixed(5)} (1 HKD = ${Number(getRatesMap()[code] || 1).toFixed(4)} ${code})`;
 }
 
-function renderAuditView() {
-  const logs = state.bootstrap.auditLogs || [];
-  const el = $('audit-log-list');
-  if (logs.length === 0) {
-    el.innerHTML = '<div class="empty-state">No audit activity yet.</div>';
-    return;
-  }
-  el.innerHTML = logs
-    .map(
-      (a) => `
-    <div class="audit-row">
-      <div>
-        <span class="audit-action mono">${escapeHtml(a.action)}</span>
-        <span>${escapeHtml(a.summary)}</span>
-      </div>
-      <span class="audit-time mono">${escapeHtml(formatDateTime(a.createdAt))}</span>
-    </div>
-  `
-    )
-    .join('');
-}
-
+// ----------------------------------------------------------------------------
+// View 6: Admin & Security (Admin-ONLY, includes Activity Audit Log)
+// ----------------------------------------------------------------------------
 function renderAdminView() {
-  const { currentUser, users, settings, securityStatus } = state.bootstrap;
-  const activeCount = users.filter((u) => u.isActive).length;
-  const isAdmin = currentUser.role === 'admin';
+  const { currentUser, settings, adminData } = state.bootstrap;
+  if (currentUser.role !== 'admin' || !adminData) return;
 
-  $('admin-cap-text').textContent = String(settings.maxUsers);
-  $('member-roster-summary').textContent = `${activeCount} of ${settings.maxUsers} friend slots active · Hard-enforced in PostgreSQL trigger`;
+  const { allUsers, auditLogs, securityStatus, totalGroupsCount } = adminData;
+  const activeCount = allUsers.filter((u) => u.isActive).length;
+
+  $('member-roster-summary').textContent = `${activeCount} active account${activeCount === 1 ? '' : 's'} across ${totalGroupsCount} group${totalGroupsCount === 1 ? '' : 's'} · No hard user cap`;
 
   const lockBadge = $('admin-lock-badge');
   if (settings.registrationLocked) {
     lockBadge.textContent = 'Registration Locked';
     lockBadge.className = 'status-pill locked';
+    $('btn-toggle-lock').textContent = 'Unlock New Sign-Ups';
   } else {
-    lockBadge.textContent = 'Open with Invite Link';
+    lockBadge.textContent = 'Registration Open';
     lockBadge.className = 'status-pill';
+    $('btn-toggle-lock').textContent = 'Lock New Sign-Ups';
   }
 
-  if (isAdmin) {
-    $('admin-controls-body').classList.remove('hidden');
-    $('non-admin-notice').classList.add('hidden');
-    const basePath = `${window.location.origin}${window.location.pathname}`;
-    const inviteUrl = `${basePath}?invite=${encodeURIComponent(settings.inviteCode || '')}`;
-    $('invite-link-input').value = inviteUrl;
-    $('btn-toggle-lock').textContent = settings.registrationLocked ? 'Unlock Registration' : 'Lock Registration';
-  } else {
-    $('admin-controls-body').classList.add('hidden');
-    $('non-admin-notice').classList.remove('hidden');
-  }
-
-  // Security posture list
   const checks = [
     { label: 'Transport Security', detail: 'TLS 1.3 + HSTS + strict CSP headers', status: 'Enforced' },
-    { label: 'Field-Level Encryption', detail: 'Private notes & Phase-2 Discord IDs', status: securityStatus.encryptionCipher },
+    { label: 'Password Storage', detail: 'Server-side scrypt + random 16B salt', status: 'scrypt' },
+    { label: 'Field-Level Encryption', detail: 'Private notes & Phase-2 notification endpoints', status: securityStatus.encryptionCipher },
     { label: 'Session Cookies', detail: 'HttpOnly, SameSite=Lax, signed token', status: 'HMAC-SHA256' },
-    { label: 'Database Isolation', detail: 'PostgreSQL Row-Level Security + 20-user trigger', status: securityStatus.supabaseConnected ? 'Live RLS' : 'Schema Ready' },
-    { label: 'Search Engine Privacy', detail: 'robots.txt + X-Robots-Tag: noindex, nofollow', status: 'Blocked' },
+    { label: 'Database Isolation', detail: 'PostgreSQL Row-Level Security + group-scoped API', status: securityStatus.supabaseConnected ? 'Live RLS' : 'Schema Ready' },
   ];
   $('security-checklist').innerHTML = checks
     .map(
@@ -852,35 +998,40 @@ function renderAdminView() {
     )
     .join('');
 
-  // Roster table
-  $('roster-tbody').innerHTML = users
-    .map(
-      (u) => `
-    <tr>
-      <td>
-        <div class="roster-user-cell">
-          ${renderAvatarHtml(u, 'sm')}
-          <div>
-            <strong>${escapeHtml(u.displayName)}</strong>
-            <div class="mono muted" style="font-size:11px">${escapeHtml(u.id)}</div>
+  $('roster-tbody').innerHTML = allUsers
+    .map((u) => {
+      const authParts = [];
+      if (u.username) authParts.push(`@${u.username}`);
+      if (u.email) authParts.push(u.email);
+      return `
+      <tr>
+        <td>
+          <div class="roster-user-cell">
+            ${renderAvatarHtml(u, 'sm')}
+            <div>
+              <strong>${escapeHtml(u.displayName)}</strong>
+              <div class="mono muted" style="font-size:11px">${escapeHtml(u.id)}</div>
+            </div>
           </div>
-        </div>
-      </td>
-      <td class="mono" style="font-size:12.5px">${escapeHtml(u.email)}</td>
-      <td><span class="role-chip ${u.role === 'admin' ? 'admin' : ''}">${escapeHtml(u.role)}</span></td>
-      <td class="mono">${u.loginCount}</td>
-      <td class="mono" style="font-size:12px">${escapeHtml(formatDateTime(u.lastLoginAt))}</td>
-      <td><span class="status-pill ${u.isActive ? '' : 'locked'}" style="font-size:11px;padding:2px 8px">${u.isActive ? 'Active' : 'Disabled'}</span></td>
-      <td>
-        ${
-          isAdmin && u.id !== currentUser.id
-            ? `<button type="button" class="btn btn-secondary btn-sm" data-toggle-member="${escapeHtml(u.id)}" data-next-active="${u.isActive ? 'false' : 'true'}">${u.isActive ? 'Disable' : 'Restore'}</button>`
-            : '<span class="muted">—</span>'
-        }
-      </td>
-    </tr>
-  `
-    )
+        </td>
+        <td class="mono" style="font-size:12px">${escapeHtml(authParts.join(' · ') || '—')}</td>
+        <td><span class="role-chip ${u.role === 'admin' ? 'admin' : ''}">${escapeHtml(u.role)}</span></td>
+        <td class="mono">${u.loginCount}</td>
+        <td class="mono" style="font-size:12px">${escapeHtml(formatDateTime(u.lastLoginAt))}</td>
+        <td><span class="status-pill ${u.isActive ? '' : 'locked'}" style="font-size:11px;padding:2px 8px">${u.isActive ? 'Active' : 'Disabled'}</span></td>
+        <td>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            ${
+              u.id !== currentUser.id
+                ? `<button type="button" class="btn btn-secondary btn-sm" data-reset-pw="${escapeHtml(u.id)}" data-reset-name="${escapeHtml(u.displayName)}">Reset PW</button>
+                   <button type="button" class="btn btn-secondary btn-sm" data-toggle-member="${escapeHtml(u.id)}" data-next-active="${u.isActive ? 'false' : 'true'}">${u.isActive ? 'Disable' : 'Restore'}</button>`
+                : '<span class="muted">You (Admin)</span>'
+            }
+          </div>
+        </td>
+      </tr>
+    `;
+    })
     .join('');
 
   $('roster-tbody').querySelectorAll('[data-toggle-member]').forEach((btn) => {
@@ -890,17 +1041,53 @@ function renderAdminView() {
           method: 'PATCH',
           body: JSON.stringify({ isActive: btn.dataset.nextActive === 'true' }),
         });
-        showToast('Member access updated.');
+        showToast('Account status updated.');
         await loadApp();
       } catch (err) {
         showToast(err.message, 'error');
       }
     });
   });
+
+  $('roster-tbody').querySelectorAll('[data-reset-pw]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const nextPw = window.prompt(`Enter a new password for ${btn.dataset.resetName} (any length accepted):`);
+      if (!nextPw) return;
+      try {
+        await apiFetch(`/api/admin/members/${encodeURIComponent(btn.dataset.resetPw)}/reset-password`, {
+          method: 'POST',
+          body: JSON.stringify({ newPassword: nextPw }),
+        });
+        showToast(`Password reset for ${btn.dataset.resetName}.`);
+        await loadApp();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+
+  const auditEl = $('audit-log-list');
+  if (!auditLogs || auditLogs.length === 0) {
+    auditEl.innerHTML = '<div class="empty-state">No audit activity yet.</div>';
+  } else {
+    auditEl.innerHTML = auditLogs
+      .map(
+        (a) => `
+      <div class="audit-row">
+        <div>
+          <span class="audit-action mono">${escapeHtml(a.action)}</span>
+          <span>${escapeHtml(a.summary)}</span>
+        </div>
+        <span class="audit-time mono">${escapeHtml(formatDateTime(a.createdAt))}</span>
+      </div>
+    `
+      )
+      .join('');
+  }
 }
 
 // ----------------------------------------------------------------------------
-// Modals: Add Expense, Settle Up, New Group
+// Modal Helpers
 // ----------------------------------------------------------------------------
 function openModal(id) {
   $(id).classList.remove('hidden');
@@ -910,60 +1097,205 @@ function closeModal(id) {
   $(id).classList.add('hidden');
 }
 
-function openAddExpenseModal() {
-  const { users, groups, currentUser } = state.bootstrap;
-  const activeUsers = users.filter((u) => u.isActive);
+// ----------------------------------------------------------------------------
+// Modal 3: Create / Join Group (+ New)
+// ----------------------------------------------------------------------------
+function openGroupModal(initialTab = 'create') {
+  const { currentUser } = state.bootstrap;
+  $('grp-name').value = '';
+  $('grp-desc').value = '';
+  $('grp-currency').value = 'HKD';
+  $('grp-create-nickname').value = currentUser.displayName;
+  $('grp-create-error').classList.add('hidden');
+
+  $('join-group-code').value = '';
+  $('join-group-nickname').value = currentUser.displayName;
+  $('join-group-verified-box').classList.add('hidden');
+  $('join-nickname-wrap').classList.add('hidden');
+  $('btn-submit-join-group').disabled = true;
+  $('grp-join-error').classList.add('hidden');
+  state.verifiedJoinGroup = null;
+
+  switchGroupModalTab(initialTab);
+  openModal('modal-group');
+}
+
+function switchGroupModalTab(tab) {
+  const isCreate = tab === 'create';
+  $('tab-group-create').classList.toggle('active', isCreate);
+  $('tab-group-join').classList.toggle('active', !isCreate);
+  $('form-new-group').classList.toggle('hidden', !isCreate);
+  $('form-join-group').classList.toggle('hidden', isCreate);
+  if (isCreate) $('grp-name').focus();
+  else $('join-group-code').focus();
+}
+
+// ----------------------------------------------------------------------------
+// Modal 4: Add Expense (Group / Friend Toggle + Searchable Friend Picker)
+// ----------------------------------------------------------------------------
+function openAddExpenseModal(forceMode = null, forceTargetId = null) {
+  const { groups, friends } = state.bootstrap;
+  if (groups.length === 0) {
+    showToast('Create or join a group first.', 'error');
+    openGroupModal('create');
+    return;
+  }
 
   $('exp-desc').value = '';
   $('exp-amount').value = '';
   $('exp-note').value = '';
+  $('exp-category').value = ''; // Optional, default empty!
   $('exp-date').value = new Date().toISOString().slice(0, 10);
   $('exp-form-error').classList.add('hidden');
+  $('exp-friend-search').value = '';
 
-  // Groups dropdown
-  $('exp-group').innerHTML =
-    '<option value="">Direct 1-on-1 (No Group)</option>' +
-    groups.map((g) => `<option value="${escapeHtml(g.id)}">${escapeHtml(g.name)}</option>`).join('');
+  $('exp-group').innerHTML = groups.map((g) => `<option value="${escapeHtml(g.id)}">${escapeHtml(g.name)}</option>`).join('');
 
-  if (state.selectedGroupId !== 'all' && state.selectedGroupId !== 'direct') {
-    $('exp-group').value = state.selectedGroupId;
-    const grp = groups.find((g) => g.id === state.selectedGroupId);
-    $('exp-currency').value = grp?.defaultCurrency || 'HKD';
+  // Determine pre-selected target based on current screen or forced args
+  if (forceMode === 'friend') {
+    state.expTargetType = 'friend';
+    state.expSelectedFriendId = forceTargetId || friends[0]?.id || null;
+  } else if (forceMode === 'group') {
+    state.expTargetType = 'group';
+    $('exp-group').value = forceTargetId || groups[0].id;
+  } else if (state.activeView === 'friend' && state.activeFriendId) {
+    state.expTargetType = 'friend';
+    state.expSelectedFriendId = state.activeFriendId;
+  } else if (state.activeView === 'group' && state.activeGroupId) {
+    state.expTargetType = 'group';
+    $('exp-group').value = state.activeGroupId;
   } else {
-    $('exp-group').value = '';
-    $('exp-currency').value = 'HKD';
+    state.expTargetType = 'group';
+    $('exp-group').value = groups[0].id;
   }
 
-  // Paid by dropdown
-  $('exp-paid-by').innerHTML = activeUsers
-    .map((u) => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.displayName)}${u.id === currentUser.id ? ' (You)' : ''}</option>`)
-    .join('');
-  $('exp-paid-by').value = currentUser.id;
-
-  // Initialize participants based on selected group
   state.splitType = 'equal';
   updateSplitTabUI();
-  resetParticipantsForSelectedGroup();
-  updateExpenseFxPreview();
+  syncExpenseTargetUI();
   openModal('modal-expense');
   $('exp-desc').focus();
 }
 
-function resetParticipantsForSelectedGroup() {
-  const { users, groups } = state.bootstrap;
-  const activeUsers = users.filter((u) => u.isActive);
-  const grpId = $('exp-group').value;
-  const grp = groups.find((g) => g.id === grpId);
-  const defaultChecked = grp ? new Set(grp.memberIds) : new Set(activeUsers.map((u) => u.id));
+function syncExpenseTargetUI() {
+  const { groups, friends, currentUser } = state.bootstrap;
+  const isGroup = state.expTargetType === 'group';
+
+  $('btn-exp-target-group').classList.toggle('active', isGroup);
+  $('btn-exp-target-friend').classList.toggle('active', !isGroup);
+  $('btn-exp-target-friend').disabled = friends.length === 0;
+
+  $('exp-group-field').classList.toggle('hidden', !isGroup);
+  $('exp-friend-indicator-field').classList.toggle('hidden', isGroup);
+  $('exp-friend-picker-box').classList.toggle('hidden', isGroup);
+
+  if (isGroup) {
+    const g = groups.find((x) => x.id === $('exp-group').value) || groups[0];
+    if (g) {
+      $('exp-group').value = g.id;
+      $('exp-currency').value = g.defaultCurrency || 'HKD';
+      $('split-builder-label').textContent = `Split Method (${g.name} members only)`;
+
+      // Paid By strictly limited to group members with per-group preferred names
+      $('exp-paid-by').innerHTML = (g.members || [])
+        .map((m) => `<option value="${escapeHtml(m.userId)}">${escapeHtml(m.preferredName)}${m.userId === currentUser.id ? ' (You)' : ''}</option>`)
+        .join('');
+      $('exp-paid-by').value = currentUser.id;
+
+      state.splitInputs = {};
+      for (const m of g.members || []) {
+        state.splitInputs[m.userId] = { checked: true, value: state.splitType === 'shares' ? 1 : '' };
+      }
+    }
+  } else {
+    $('exp-currency').value = 'HKD';
+    if (!state.expSelectedFriendId && friends[0]) {
+      state.expSelectedFriendId = friends[0].id;
+    }
+    renderFriendPickerList();
+    syncFriendSplitParticipants();
+  }
+
+  updateExpenseFxPreview();
+  renderSplitParticipants();
+}
+
+function renderFriendPickerList() {
+  const { friends } = state.bootstrap;
+  const q = ($('exp-friend-search')?.value || '').trim().toLowerCase();
+  const matches = friends.filter((f) => {
+    if (!q) return true;
+    if (f.displayName.toLowerCase().includes(q)) return true;
+    return (f.sharedGroups || []).some(
+      (sg) => sg.preferredName.toLowerCase().includes(q) || sg.groupName.toLowerCase().includes(q)
+    );
+  });
+
+  const listEl = $('exp-friend-picker-list');
+  if (matches.length === 0) {
+    listEl.innerHTML = '<div class="empty-state" style="padding:12px">No connected friends match your search.</div>';
+    return;
+  }
+
+  listEl.innerHTML = matches
+    .map((f) => {
+      const hint = (f.sharedGroups || []).map((sg) => `${sg.groupName} (${sg.preferredName})`).join(' · ');
+      const isSelected = state.expSelectedFriendId === f.id;
+      return `
+      <button type="button" class="friend-option-btn ${isSelected ? 'selected' : ''}" data-pick-friend="${escapeHtml(f.id)}">
+        ${renderAvatarHtml(f, 'sm')}
+        <div class="friend-option-meta">
+          <strong>${escapeHtml(f.displayName)}</strong>
+          <span class="friend-option-hint">${escapeHtml(hint)}</span>
+        </div>
+        ${isSelected ? '<span class="role-chip admin">Selected</span>' : ''}
+      </button>
+    `;
+    })
+    .join('');
+
+  listEl.querySelectorAll('[data-pick-friend]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.expSelectedFriendId = btn.dataset.pickFriend;
+      renderFriendPickerList();
+      syncFriendSplitParticipants();
+      renderSplitParticipants();
+    });
+  });
+}
+
+function syncFriendSplitParticipants() {
+  const { friends, currentUser } = state.bootstrap;
+  const friend = friends.find((f) => f.id === state.expSelectedFriendId) || null;
+  $('exp-selected-friend-label').value = friend ? friend.displayName : '';
+  $('split-builder-label').textContent = friend ? `1-on-1 Split with ${friend.displayName}` : '1-on-1 Split';
+
+  const pair = friend ? [currentUser, friend] : [currentUser];
+  $('exp-paid-by').innerHTML = pair
+    .map((u) => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.displayName)}${u.id === currentUser.id ? ' (You)' : ''}</option>`)
+    .join('');
+  $('exp-paid-by').value = currentUser.id;
 
   state.splitInputs = {};
-  for (const u of activeUsers) {
-    state.splitInputs[u.id] = {
-      checked: defaultChecked.has(u.id),
-      value: state.splitType === 'shares' ? 1 : '',
-    };
+  for (const u of pair) {
+    state.splitInputs[u.id] = { checked: true, value: state.splitType === 'shares' ? 1 : '' };
   }
-  renderSplitParticipants();
+}
+
+function getEligibleSplitParticipants() {
+  const { groups, friends, currentUser } = state.bootstrap;
+  if (state.expTargetType === 'group') {
+    const g = groups.find((x) => x.id === $('exp-group').value);
+    return (g?.members || []).map((m) => ({
+      userId: m.userId,
+      label: m.preferredName + (m.userId === currentUser.id ? ' (You)' : ''),
+    }));
+  }
+  const friend = friends.find((f) => f.id === state.expSelectedFriendId);
+  if (!friend) return [{ userId: currentUser.id, label: `${currentUser.displayName} (You)` }];
+  return [
+    { userId: currentUser.id, label: `${currentUser.displayName} (You)` },
+    { userId: friend.id, label: friend.displayName },
+  ];
 }
 
 function updateSplitTabUI() {
@@ -973,34 +1305,29 @@ function updateSplitTabUI() {
 }
 
 function renderSplitParticipants() {
-  const activeUsers = state.bootstrap.users.filter((u) => u.isActive);
+  const eligible = getEligibleSplitParticipants();
   const listEl = $('split-participants-list');
   const currency = $('exp-currency').value || 'HKD';
-  const amountMajor = Number($('exp-amount').value || 0);
-  const amountCents = Math.round(amountMajor * 100);
+  const amountCents = Math.round(Number($('exp-amount').value || 0) * 100);
+  const checkedList = eligible.filter((p) => state.splitInputs[p.userId]?.checked);
 
-  const checkedUsers = activeUsers.filter((u) => state.splitInputs[u.id]?.checked);
-
-  listEl.innerHTML = activeUsers
-    .map((u) => {
-      const entry = state.splitInputs[u.id] || { checked: false, value: '' };
+  listEl.innerHTML = eligible
+    .map((p) => {
+      const entry = state.splitInputs[p.userId] || { checked: true, value: '' };
       let rightControl = '';
       if (state.splitType === 'equal') {
-        const shareCents = entry.checked && checkedUsers.length > 0 ? Math.round(amountCents / checkedUsers.length) : 0;
+        const shareCents = entry.checked && checkedList.length > 0 ? Math.round(amountCents / checkedList.length) : 0;
         rightControl = `<span class="split-participant-preview mono">${entry.checked ? escapeHtml(formatCents(shareCents, currency)) : '—'}</span>`;
       } else {
         const placeholder = state.splitType === 'exact' ? '0.00' : state.splitType === 'percent' ? '%' : '1';
         const step = state.splitType === 'shares' ? '0.5' : '0.01';
-        rightControl = `
-          <input type="number" class="split-participant-input mono" data-split-val="${escapeHtml(u.id)}"
-            value="${escapeHtml(entry.value)}" placeholder="${placeholder}" step="${step}" min="0" ${entry.checked ? '' : 'disabled'}>
-        `;
+        rightControl = `<input type="number" class="split-participant-input mono" data-split-val="${escapeHtml(p.userId)}" value="${escapeHtml(entry.value)}" placeholder="${placeholder}" step="${step}" min="0" ${entry.checked ? '' : 'disabled'}>`;
       }
       return `
       <div class="split-participant-row">
         <label>
-          <input type="checkbox" data-split-check="${escapeHtml(u.id)}" ${entry.checked ? 'checked' : ''}>
-          <span>${escapeHtml(u.displayName)}</span>
+          <input type="checkbox" data-split-check="${escapeHtml(p.userId)}" ${entry.checked ? 'checked' : ''}>
+          <span>${escapeHtml(p.label)}</span>
         </label>
         ${rightControl}
       </div>
@@ -1022,8 +1349,7 @@ function renderSplitParticipants() {
 
   listEl.querySelectorAll('[data-split-val]').forEach((inp) => {
     inp.addEventListener('input', () => {
-      const uid = inp.dataset.splitVal;
-      state.splitInputs[uid].value = inp.value;
+      state.splitInputs[inp.dataset.splitVal].value = inp.value;
       updateSplitValidationBar();
     });
   });
@@ -1033,31 +1359,31 @@ function renderSplitParticipants() {
 
 function updateSplitValidationBar() {
   const bar = $('split-validation-bar');
-  const activeUsers = state.bootstrap.users.filter((u) => u.isActive);
-  const checked = activeUsers.filter((u) => state.splitInputs[u.id]?.checked);
+  const eligible = getEligibleSplitParticipants();
+  const checked = eligible.filter((p) => state.splitInputs[p.userId]?.checked);
   const currency = $('exp-currency').value || 'HKD';
   const amountCents = Math.round(Number($('exp-amount').value || 0) * 100);
 
   if (checked.length === 0) {
-    bar.innerHTML = '<span class="negative">Select at least 1 friend</span><span></span>';
+    bar.innerHTML = '<span class="negative">Select at least 1 person</span><span></span>';
     return;
   }
 
   if (state.splitType === 'equal') {
-    const each = checked.length ? Math.round(amountCents / checked.length) : 0;
-    bar.innerHTML = `<span class="positive">Equal across ${checked.length} friends</span><span class="mono">~${escapeHtml(formatCents(each, currency))} / person</span>`;
+    const each = Math.round(amountCents / checked.length);
+    bar.innerHTML = `<span class="positive">Equal across ${checked.length} ${checked.length === 1 ? 'person' : 'people'}</span><span class="mono">~${escapeHtml(formatCents(each, currency))} / person</span>`;
   } else if (state.splitType === 'exact') {
-    const entered = checked.reduce((acc, u) => acc + Math.round(Number(state.splitInputs[u.id]?.value || 0) * 100), 0);
+    const entered = checked.reduce((acc, p) => acc + Math.round(Number(state.splitInputs[p.userId]?.value || 0) * 100), 0);
     const diff = amountCents - entered;
     const ok = amountCents > 0 && diff === 0;
     bar.innerHTML = `<span class="${ok ? 'positive' : 'negative'}">${ok ? 'Exact match' : `Remaining: ${escapeHtml(formatCents(diff, currency))}`}</span><span class="mono">Entered ${escapeHtml(formatCents(entered, currency))}</span>`;
   } else if (state.splitType === 'percent') {
-    const sumPct = checked.reduce((acc, u) => acc + Number(state.splitInputs[u.id]?.value || 0), 0);
+    const sumPct = checked.reduce((acc, p) => acc + Number(state.splitInputs[p.userId]?.value || 0), 0);
     const ok = Math.abs(sumPct - 100) <= 0.01;
     bar.innerHTML = `<span class="${ok ? 'positive' : 'negative'}">${ok ? '100% allocated' : `${(100 - sumPct).toFixed(2)}% remaining`}</span><span class="mono">Total ${sumPct.toFixed(2)}%</span>`;
   } else if (state.splitType === 'shares') {
-    const sumShares = checked.reduce((acc, u) => acc + Number(state.splitInputs[u.id]?.value || 0), 0);
-    bar.innerHTML = `<span class="${sumShares > 0 ? 'positive' : 'negative'}">${sumShares > 0 ? `Total ${sumShares} shares` : 'Enter positive shares'}</span><span class="mono">${checked.length} friends</span>`;
+    const sumShares = checked.reduce((acc, p) => acc + Number(state.splitInputs[p.userId]?.value || 0), 0);
+    bar.innerHTML = `<span class="${sumShares > 0 ? 'positive' : 'negative'}">${sumShares > 0 ? `Total ${sumShares} shares` : 'Enter positive shares'}</span><span class="mono">${checked.length} people</span>`;
   }
 }
 
@@ -1075,54 +1401,143 @@ function updateExpenseFxPreview() {
   strip.innerHTML = `Locks to <strong class="mono">${escapeHtml(formatCents(hkdCents, 'HKD'))}</strong> at weekly rate <span class="mono">1 ${escapeHtml(code)} = HK$${rateToHkd.toFixed(5)}</span>`;
 }
 
-function openSettleModal(prefill = {}) {
-  const activeUsers = state.bootstrap.users.filter((u) => u.isActive);
-  const opts = activeUsers.map((u) => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.displayName)}</option>`).join('');
-  $('stl-from').innerHTML = opts;
-  $('stl-to').innerHTML = opts;
+// ----------------------------------------------------------------------------
+// Modal 5: Dual-Mode Settlement (Mode A: Net | Mode B: Selected Transactions)
+// ----------------------------------------------------------------------------
+function openSettleModal(prefillFriendId = null) {
+  const { friends, balances } = state.bootstrap;
+  if (friends.length === 0) {
+    showToast('Join a group first to connect friends.', 'error');
+    return;
+  }
 
-  $('stl-from').value = prefill.fromUserId || state.bootstrap.currentUser.id;
-  const fallbackTo = activeUsers.find((u) => u.id !== $('stl-from').value)?.id || activeUsers[0]?.id;
-  $('stl-to').value = prefill.toUserId || fallbackTo;
-  $('stl-currency').value = 'HKD';
-  $('stl-amount').value = prefill.amountHkdCents ? (prefill.amountHkdCents / 100).toFixed(2) : '';
+  $('stl-friend').innerHTML = friends
+    .map((f) => {
+      const net = balances.byFriend?.[f.id]?.netHkdCents || 0;
+      const suffix = net > 0 ? ` (+${formatCents(net, 'HKD')})` : net < 0 ? ` (${formatCents(net, 'HKD')})` : ' (settled)';
+      return `<option value="${escapeHtml(f.id)}">${escapeHtml(f.displayName)}${escapeHtml(suffix)}</option>`;
+    })
+    .join('');
+
+  const defaultFriend =
+    prefillFriendId ||
+    Object.values(balances.byFriend || {}).find((fb) => fb.pendingIOweSplits.length > 0 || fb.pendingTheyOweSplits.length > 0)?.friendId ||
+    friends[0].id;
+  $('stl-friend').value = defaultFriend;
   $('stl-note').value = '';
   $('stl-form-error').classList.add('hidden');
+
+  state.stlMode = 'net';
+  state.stlSelectedSplitIds = new Set();
+  const fb = balances.byFriend?.[defaultFriend];
+  state.stlDirection = fb && fb.pendingIOweSplits.length === 0 && fb.pendingTheyOweSplits.length > 0 ? 'theyowe' : 'iowe';
+
+  renderSettleModalBody();
   openModal('modal-settle');
 }
 
-function openNewGroupModal() {
-  const activeUsers = state.bootstrap.users.filter((u) => u.isActive);
-  $('grp-name').value = '';
-  $('grp-desc').value = '';
-  $('grp-currency').value = 'HKD';
-  $('grp-form-error').classList.add('hidden');
+function renderSettleModalBody() {
+  const { balances, groups } = state.bootstrap;
+  const groupsById = Object.fromEntries(groups.map((g) => [g.id, g]));
+  const friendId = $('stl-friend').value;
+  const friend = getMasterUser(friendId);
+  const fb = balances.byFriend?.[friendId] || {
+    netHkdCents: 0,
+    theyOweMeHkdCents: 0,
+    iOweThemHkdCents: 0,
+    pendingIOweSplits: [],
+    pendingTheyOweSplits: [],
+  };
 
-  $('grp-members-checklist').innerHTML = activeUsers
-    .map(
-      (u) => `
-    <label class="check-card">
-      <input type="checkbox" value="${escapeHtml(u.id)}" checked>
-      <span>${escapeHtml(u.displayName)}</span>
-    </label>
-  `
-    )
-    .join('');
-  openModal('modal-group');
-  $('grp-name').focus();
+  const isNet = state.stlMode === 'net';
+  $('tab-stl-net').classList.toggle('active', isNet);
+  $('tab-stl-selected').classList.toggle('active', !isNet);
+  $('stl-panel-net').classList.toggle('hidden', !isNet);
+  $('stl-panel-selected').classList.toggle('hidden', isNet);
+
+  const totalPendingCount = fb.pendingIOweSplits.length + fb.pendingTheyOweSplits.length;
+
+  if (isNet) {
+    const netBox = $('stl-panel-net');
+    if (totalPendingCount === 0) {
+      netBox.innerHTML = `<div class="muted">No pending transactions between you and <strong>${escapeHtml(friend?.displayName || 'this friend')}</strong>.</div>`;
+      $('btn-submit-settle').disabled = true;
+    } else {
+      $('btn-submit-settle').disabled = false;
+      const net = fb.netHkdCents;
+      const hero =
+        net > 0
+          ? `${escapeHtml(friend?.displayName)} pays you ${escapeHtml(formatCents(net, 'HKD'))}`
+          : net < 0
+          ? `You pay ${escapeHtml(friend?.displayName)} ${escapeHtml(formatCents(-net, 'HKD'))}`
+          : `Mutual Net Offset: HK$0.00`;
+      const cls = net > 0 ? 'positive' : net < 0 ? 'negative' : '';
+      netBox.innerHTML = `
+        <span class="mini-label">Mode A · Clears All ${totalPendingCount} Pending Items Across Groups &amp; 1-on-1</span>
+        <div class="stl-net-hero mono ${cls}">${hero}</div>
+        <div class="muted" style="font-size:12.5px">
+          ${escapeHtml(friend?.displayName)} owes you <strong class="mono">${escapeHtml(formatCents(fb.theyOweMeHkdCents, 'HKD'))}</strong> (${fb.pendingTheyOweSplits.length} items)
+          − You owe ${escapeHtml(friend?.displayName)} <strong class="mono">${escapeHtml(formatCents(fb.iOweThemHkdCents, 'HKD'))}</strong> (${fb.pendingIOweSplits.length} items).
+          Confirming will mark <strong>all ${totalPendingCount}</strong> pending items as <strong>Settled</strong>.
+        </div>
+      `;
+    }
+  } else {
+    $('btn-stl-dir-iowe').classList.toggle('active', state.stlDirection === 'iowe');
+    $('btn-stl-dir-theyowe').classList.toggle('active', state.stlDirection === 'theyowe');
+
+    const splits = state.stlDirection === 'iowe' ? fb.pendingIOweSplits : fb.pendingTheyOweSplits;
+    const listEl = $('stl-selected-list');
+
+    if (splits.length === 0) {
+      listEl.innerHTML = `<div class="empty-state" style="padding:14px">No pending transactions in this direction.</div>`;
+      $('stl-selected-total-bar').innerHTML = '<span>0 items selected</span><span class="mono">HK$0.00</span>';
+      $('btn-submit-settle').disabled = true;
+    } else {
+      listEl.innerHTML = splits
+        .map((sp) => {
+          const ctxLabel = sp.groupId ? groupsById[sp.groupId]?.name || 'Group' : '1-on-1 Friend';
+          const checked = state.stlSelectedSplitIds.has(sp.splitId);
+          return `
+          <label class="stl-tx-item">
+            <div class="stl-tx-left">
+              <input type="checkbox" data-stl-split="${escapeHtml(sp.splitId)}" ${checked ? 'checked' : ''}>
+              <div>
+                <div class="stl-tx-title">${escapeHtml(sp.description)}</div>
+                <div class="stl-tx-sub">${escapeHtml(ctxLabel)} · ${escapeHtml(formatShortDate(sp.expenseDate))}${sp.currency !== 'HKD' ? ` · ${escapeHtml(formatCents(sp.owedCents, sp.currency))}` : ''}</div>
+              </div>
+            </div>
+            <strong class="mono">${escapeHtml(formatCents(sp.owedHkdCents, 'HKD'))}</strong>
+          </label>
+        `;
+        })
+        .join('');
+
+      listEl.querySelectorAll('[data-stl-split]').forEach((cb) => {
+        cb.addEventListener('change', () => {
+          if (cb.checked) state.stlSelectedSplitIds.add(cb.dataset.stlSplit);
+          else state.stlSelectedSplitIds.delete(cb.dataset.stlSplit);
+          updateSelectedSettlementTotal(splits);
+        });
+      });
+
+      updateSelectedSettlementTotal(splits);
+    }
+  }
+}
+
+function updateSelectedSettlementTotal(splits) {
+  const chosen = splits.filter((sp) => state.stlSelectedSplitIds.has(sp.splitId));
+  const sum = chosen.reduce((acc, sp) => acc + sp.owedHkdCents, 0);
+  $('stl-selected-total-bar').innerHTML = `<span>${chosen.length} of ${splits.length} selected (untouched items stay Pending)</span><span class="mono">${escapeHtml(formatCents(sum, 'HKD'))}</span>`;
+  $('btn-submit-settle').disabled = chosen.length === 0;
 }
 
 // ----------------------------------------------------------------------------
-// Event Wiring
+// Static Event Bindings
 // ----------------------------------------------------------------------------
 function switchView(view) {
   state.activeView = view;
-  document.querySelectorAll('.nav-item[data-view]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.view === view);
-  });
-  document.querySelectorAll('.view-section').forEach((sec) => {
-    sec.classList.toggle('hidden', sec.id !== `view-${view}`);
-  });
   renderAll();
   closeMobileSidebar();
 }
@@ -1133,55 +1548,146 @@ function closeMobileSidebar() {
 }
 
 function bindStaticEvents() {
-  // Auth tabs (Sandbox mode)
-  $('tab-existing-google').addEventListener('click', () => {
-    $('tab-existing-google').classList.add('active');
-    $('tab-register-google').classList.remove('active');
-    $('sandbox-existing-view').classList.remove('hidden');
-    $('sandbox-register-form').classList.add('hidden');
+  // Auth Gate Tabs: Username/PW vs Google 1-Click
+  $('tab-auth-credentials').addEventListener('click', () => {
+    $('tab-auth-credentials').classList.add('active');
+    $('tab-auth-google').classList.remove('active');
+    $('panel-auth-credentials').classList.remove('hidden');
+    $('panel-auth-google').classList.add('hidden');
     showAuthError('');
   });
-  $('tab-register-google').addEventListener('click', () => {
-    $('tab-register-google').classList.add('active');
-    $('tab-existing-google').classList.remove('active');
-    $('sandbox-register-form').classList.remove('hidden');
-    $('sandbox-existing-view').classList.add('hidden');
+  $('tab-auth-google').addEventListener('click', () => {
+    $('tab-auth-google').classList.add('active');
+    $('tab-auth-credentials').classList.remove('active');
+    $('panel-auth-google').classList.remove('hidden');
+    $('panel-auth-credentials').classList.add('hidden');
     showAuthError('');
   });
 
-  // Sandbox registration submit
-  $('sandbox-register-form').addEventListener('submit', async (e) => {
+  $('btn-cred-mode-login').addEventListener('click', () => {
+    state.credMode = 'login';
+    $('btn-cred-mode-login').classList.add('active');
+    $('btn-cred-mode-register').classList.remove('active');
+    $('btn-cred-submit').textContent = 'Sign In';
+    $('cred-helper-text').innerHTML =
+      state.authStatus?.mode === 'sandbox'
+        ? 'Sign in with your username and password. (Demo accounts: <code class="mono">harry</code> / <code class="mono">123</code>)'
+        : 'Sign in with your username and password.';
+    showAuthError('');
+  });
+
+  $('btn-cred-mode-register').addEventListener('click', () => {
+    state.credMode = 'register';
+    $('btn-cred-mode-register').classList.add('active');
+    $('btn-cred-mode-login').classList.remove('active');
+    $('btn-cred-submit').textContent = 'Create Account';
+    $('cred-helper-text').textContent =
+      'Pick any username & password (no length restriction — e.g. "a" / "123"). You will confirm your Master Display Name next.';
+    showAuthError('');
+  });
+
+  // Username & Password Login / Registration submit
+  $('form-credentials').addEventListener('submit', async (e) => {
     e.preventDefault();
     showAuthError('');
+    const endpoint = state.credMode === 'register' ? '/api/auth/register' : '/api/auth/login';
     try {
-      await apiFetch('/api/auth/sandbox-login', {
+      await apiFetch(endpoint, {
         method: 'POST',
         body: JSON.stringify({
-          displayName: $('reg-name').value.trim(),
-          email: $('reg-email').value.trim(),
-          inviteCode: $('reg-invite').value.trim(),
+          username: $('auth-username').value.trim(),
+          password: $('auth-password').value,
         }),
       });
-      showToast('Welcome to SplitSquad HKD!');
+      $('auth-password').value = '';
       await loadApp();
     } catch (err) {
       showAuthError(err.message);
     }
   });
 
-  // Live Supabase Google OAuth button
-  $('btn-google-oauth').addEventListener('click', () => {
-    if (!state.authStatus?.supabaseUrl) return;
-    const invite = $('live-invite-code').value.trim();
-    if (invite) sessionStorage.setItem('ss_pending_invite', invite);
-    const redirectTo = `${window.location.origin}/`;
-    const authUrl = `${state.authStatus.supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}`;
-    window.location.href = authUrl;
+  // Sandbox fresh Google onboarding form
+  $('form-sandbox-new-google').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    showAuthError('');
+    const email = $('new-google-email').value.trim();
+    const rawName = email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    try {
+      await apiFetch('/api/auth/sandbox-login', {
+        method: 'POST',
+        body: JSON.stringify({ email, displayName: rawName }),
+      });
+      $('new-google-email').value = '';
+      await loadApp();
+    } catch (err) {
+      showAuthError(err.message);
+    }
   });
 
-  // Sidebar navigation
+  // Live Supabase Google OAuth 1-Click
+  $('btn-google-oauth').addEventListener('click', () => {
+    if (!state.authStatus?.supabaseUrl) return;
+    const redirectTo = `${window.location.origin}${window.location.pathname}`;
+    window.location.href = `${state.authStatus.supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}`;
+  });
+
+  // 1-Step Master Display Name Confirmation Modal
+  $('form-confirm-name').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('confirm-name-error').classList.add('hidden');
+    try {
+      await apiFetch('/api/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          displayName: $('confirm-display-name').value.trim(),
+          confirmDisplayName: true,
+        }),
+      });
+      closeModal('modal-confirm-name');
+      showToast('Master Display Name saved!');
+      await loadApp();
+    } catch (err) {
+      $('confirm-name-error').textContent = err.message;
+      $('confirm-name-error').classList.remove('hidden');
+    }
+  });
+
+  // Profile chip modal
+  $('btn-open-profile').addEventListener('click', () => {
+    const me = state.bootstrap.currentUser;
+    $('profile-uid').value = me.id;
+    $('profile-display-name').value = me.displayName;
+    $('profile-google-email').value = me.email || '';
+    $('profile-form-error').classList.add('hidden');
+    openModal('modal-profile');
+  });
+
+  $('form-profile').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('profile-form-error').classList.add('hidden');
+    const body = { displayName: $('profile-display-name').value.trim() };
+    const emailVal = $('profile-google-email').value.trim();
+    if (emailVal && emailVal !== state.bootstrap.currentUser.email) {
+      body.linkGoogleEmail = emailVal;
+    }
+    try {
+      await apiFetch('/api/profile', { method: 'PATCH', body: JSON.stringify(body) });
+      closeModal('modal-profile');
+      showToast('Profile updated.');
+      await loadApp();
+    } catch (err) {
+      $('profile-form-error').textContent = err.message;
+      $('profile-form-error').classList.remove('hidden');
+    }
+  });
+
+  // Navigation items
   document.querySelectorAll('.nav-item[data-view]').forEach((btn) => {
-    btn.addEventListener('click', () => switchView(btn.dataset.view));
+    btn.addEventListener('click', () => {
+      state.activeGroupId = null;
+      state.activeFriendId = null;
+      switchView(btn.dataset.view);
+    });
   });
 
   $('btn-view-all-expenses').addEventListener('click', () => switchView('expenses'));
@@ -1192,17 +1698,28 @@ function bindStaticEvents() {
   $('btn-close-sidebar').addEventListener('click', closeMobileSidebar);
   $('sidebar-backdrop').addEventListener('click', closeMobileSidebar);
 
-  // Display currency selector
+  // Overview grouping toggle
+  $('btn-ov-by-friend').addEventListener('click', () => {
+    state.overviewGrouping = 'friend';
+    $('btn-ov-by-friend').classList.add('active');
+    $('btn-ov-by-group').classList.remove('active');
+    renderOverview();
+  });
+  $('btn-ov-by-group').addEventListener('click', () => {
+    state.overviewGrouping = 'group';
+    $('btn-ov-by-group').classList.add('active');
+    $('btn-ov-by-friend').classList.remove('active');
+    renderOverview();
+  });
+
+  // Display currency
   $('display-currency-select').addEventListener('change', async (e) => {
     state.displayCurrency = e.target.value;
     renderAll();
     try {
-      await apiFetch('/api/profile', {
-        method: 'PATCH',
-        body: JSON.stringify({ preferredCurrency: state.displayCurrency }),
-      });
+      await apiFetch('/api/profile', { method: 'PATCH', body: JSON.stringify({ preferredCurrency: state.displayCurrency }) });
     } catch {
-      // Non-fatal preference save
+      // Non-fatal
     }
   });
 
@@ -1210,34 +1727,288 @@ function bindStaticEvents() {
   $('btn-logout').addEventListener('click', async () => {
     await apiFetch('/api/auth/logout', { method: 'POST' });
     state.bootstrap = null;
+    state.activeView = 'overview';
+    state.activeGroupId = null;
+    state.activeFriendId = null;
     const status = await apiFetch('/api/auth/status');
     state.authStatus = status;
     renderAuthGate(status);
     showToast('Signed out.');
   });
 
-  // Transfer mode segmented control
-  $('btn-mode-simplified').addEventListener('click', () => {
-    state.transferMode = 'simplified';
-    $('btn-mode-simplified').classList.add('active');
-    $('btn-mode-detailed').classList.remove('active');
-    renderOverview();
-  });
-  $('btn-mode-detailed').addEventListener('click', () => {
-    state.transferMode = 'detailed';
-    $('btn-mode-detailed').classList.add('active');
-    $('btn-mode-simplified').classList.remove('active');
-    renderOverview();
+  // Group Modal (+ New & Blank onboarding buttons)
+  $('btn-open-new-group').addEventListener('click', () => openGroupModal('create'));
+  $('btn-empty-create-group').addEventListener('click', () => openGroupModal('create'));
+  $('btn-empty-join-group').addEventListener('click', () => openGroupModal('join'));
+  $('tab-group-create').addEventListener('click', () => switchGroupModalTab('create'));
+  $('tab-group-join').addEventListener('click', () => switchGroupModalTab('join'));
+
+  $('form-new-group').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('grp-create-error').classList.add('hidden');
+    try {
+      const { group } = await apiFetch('/api/groups', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: $('grp-name').value.trim(),
+          description: $('grp-desc').value.trim(),
+          defaultCurrency: $('grp-currency').value,
+          preferredName: $('grp-create-nickname').value.trim(),
+        }),
+      });
+      closeModal('modal-group');
+      state.activeGroupId = group.id;
+      state.activeView = 'group';
+      showToast(`Group "${group.name}" created! Share code: ${group.joinCode}`);
+      await loadApp();
+    } catch (err) {
+      $('grp-create-error').textContent = err.message;
+      $('grp-create-error').classList.remove('hidden');
+    }
   });
 
-  // Expense filters
+  $('btn-verify-group-code').addEventListener('click', async () => {
+    $('grp-join-error').classList.add('hidden');
+    const code = $('join-group-code').value.trim();
+    if (!code) return;
+    try {
+      const { group } = await apiFetch('/api/groups/verify-code', {
+        method: 'POST',
+        body: JSON.stringify({ joinCode: code }),
+      });
+      state.verifiedJoinGroup = group;
+      $('join-verified-name').textContent = `Verified: ${group.name}`;
+      $('join-verified-meta').textContent = `${group.memberCount} member${group.memberCount === 1 ? '' : 's'} · Default ${group.defaultCurrency}`;
+      $('join-group-verified-box').classList.remove('hidden');
+      $('join-nickname-wrap').classList.remove('hidden');
+      $('btn-submit-join-group').disabled = false;
+      $('join-group-nickname').focus();
+    } catch (err) {
+      state.verifiedJoinGroup = null;
+      $('join-group-verified-box').classList.add('hidden');
+      $('join-nickname-wrap').classList.add('hidden');
+      $('btn-submit-join-group').disabled = true;
+      $('grp-join-error').textContent = err.message;
+      $('grp-join-error').classList.remove('hidden');
+    }
+  });
+
+  $('form-join-group').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('grp-join-error').classList.add('hidden');
+    try {
+      const { group } = await apiFetch('/api/groups/join', {
+        method: 'POST',
+        body: JSON.stringify({
+          joinCode: $('join-group-code').value.trim(),
+          preferredName: $('join-group-nickname').value.trim(),
+        }),
+      });
+      closeModal('modal-group');
+      state.activeGroupId = group.id;
+      state.activeView = 'group';
+      showToast(`Joined "${group.name}"!`);
+      await loadApp();
+    } catch (err) {
+      $('grp-join-error').textContent = err.message;
+      $('grp-join-error').classList.remove('hidden');
+    }
+  });
+
+  // Group Detail Actions
+  $('btn-copy-group-code').addEventListener('click', async () => {
+    const code = $('grp-detail-code').textContent;
+    try {
+      await navigator.clipboard.writeText(code);
+      showToast(`Group code ${code} copied!`);
+    } catch {
+      showToast(`Group code: ${code}`);
+    }
+  });
+
+  $('btn-rotate-group-code').addEventListener('click', async () => {
+    if (!state.activeGroupId) return;
+    if (!window.confirm('Rotate this group join code? The previous code will stop working for new members.')) return;
+    try {
+      const { group } = await apiFetch(`/api/groups/${encodeURIComponent(state.activeGroupId)}/rotate-code`, { method: 'POST' });
+      showToast(`New group code: ${group.joinCode}`);
+      await loadApp();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  $('btn-edit-my-nickname').addEventListener('click', async () => {
+    if (!state.activeGroupId) return;
+    const currentNick = getDisplayNameInContext(state.bootstrap.currentUser.id, state.activeGroupId);
+    const nextNick = window.prompt('Enter your preferred nickname in this group (unique within group):', currentNick);
+    if (!nextNick || nextNick.trim() === currentNick) return;
+    try {
+      await apiFetch(`/api/groups/${encodeURIComponent(state.activeGroupId)}/nickname`, {
+        method: 'PATCH',
+        body: JSON.stringify({ preferredName: nextNick.trim() }),
+      });
+      showToast(`Updated nickname in this group to "${nextNick.trim()}".`);
+      await loadApp();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  $('btn-leave-group').addEventListener('click', async () => {
+    if (!state.activeGroupId) return;
+    if (!window.confirm('Leave this group? You can only leave when your balance in this group is HK$0.00.')) return;
+    try {
+      await apiFetch(
+        `/api/groups/${encodeURIComponent(state.activeGroupId)}/members/${encodeURIComponent(state.bootstrap.currentUser.id)}`,
+        { method: 'DELETE' }
+      );
+      state.activeGroupId = null;
+      state.activeView = 'overview';
+      showToast('Left group.');
+      await loadApp();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  // Friend Detail Actions
+  $('btn-friend-settle').addEventListener('click', () => openSettleModal(state.activeFriendId));
+  $('btn-friend-add-exp').addEventListener('click', () => openAddExpenseModal('friend', state.activeFriendId));
+
+  // Add Expense Modal & Controls
+  $('btn-open-add-expense').addEventListener('click', () => openAddExpenseModal());
+  $('btn-exp-target-group').addEventListener('click', () => {
+    state.expTargetType = 'group';
+    syncExpenseTargetUI();
+  });
+  $('btn-exp-target-friend').addEventListener('click', () => {
+    state.expTargetType = 'friend';
+    syncExpenseTargetUI();
+  });
+  $('exp-group').addEventListener('change', syncExpenseTargetUI);
+  $('exp-friend-search').addEventListener('input', renderFriendPickerList);
+  $('exp-amount').addEventListener('input', () => {
+    updateExpenseFxPreview();
+    renderSplitParticipants();
+  });
+  $('exp-currency').addEventListener('change', () => {
+    updateExpenseFxPreview();
+    renderSplitParticipants();
+  });
+
+  $('split-type-tabs').querySelectorAll('[data-split]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.splitType = btn.dataset.split;
+      updateSplitTabUI();
+      if (state.splitType === 'shares') {
+        for (const uid of Object.keys(state.splitInputs)) {
+          if (state.splitInputs[uid].checked && !state.splitInputs[uid].value) state.splitInputs[uid].value = 1;
+        }
+      }
+      renderSplitParticipants();
+    });
+  });
+
+  $('form-add-expense').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = $('exp-form-error');
+    errEl.classList.add('hidden');
+
+    const amountCents = Math.round(Number($('exp-amount').value) * 100);
+    const eligible = getEligibleSplitParticipants();
+    const participants = [];
+    for (const p of eligible) {
+      const entry = state.splitInputs[p.userId];
+      if (!entry?.checked) continue;
+      if (state.splitType === 'equal') participants.push({ userId: p.userId });
+      else if (state.splitType === 'exact') participants.push({ userId: p.userId, amountCents: Math.round(Number(entry.value || 0) * 100) });
+      else if (state.splitType === 'percent') participants.push({ userId: p.userId, percent: Number(entry.value || 0) });
+      else if (state.splitType === 'shares') participants.push({ userId: p.userId, shares: Number(entry.value || 0) });
+    }
+
+    try {
+      await apiFetch('/api/expenses', {
+        method: 'POST',
+        body: JSON.stringify({
+          expenseType: state.expTargetType,
+          groupId: state.expTargetType === 'group' ? $('exp-group').value : null,
+          description: $('exp-desc').value.trim(),
+          amountCents,
+          currency: $('exp-currency').value,
+          expenseDate: $('exp-date').value,
+          paidBy: $('exp-paid-by').value,
+          category: $('exp-category').value, // Optional ('' by default)
+          splitType: state.splitType,
+          participants,
+          note: $('exp-note').value.trim(),
+        }),
+      });
+      closeModal('modal-expense');
+      showToast('Expense saved & balances updated.');
+      await loadApp();
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
+  });
+
+  // Settle Up Modal & Dual-Mode Controls
+  $('btn-open-settle').addEventListener('click', () => openSettleModal());
+  $('stl-friend').addEventListener('change', () => {
+    state.stlSelectedSplitIds = new Set();
+    renderSettleModalBody();
+  });
+  $('tab-stl-net').addEventListener('click', () => {
+    state.stlMode = 'net';
+    renderSettleModalBody();
+  });
+  $('tab-stl-selected').addEventListener('click', () => {
+    state.stlMode = 'selected';
+    renderSettleModalBody();
+  });
+  $('btn-stl-dir-iowe').addEventListener('click', () => {
+    state.stlDirection = 'iowe';
+    state.stlSelectedSplitIds = new Set();
+    renderSettleModalBody();
+  });
+  $('btn-stl-dir-theyowe').addEventListener('click', () => {
+    state.stlDirection = 'theyowe';
+    state.stlSelectedSplitIds = new Set();
+    renderSettleModalBody();
+  });
+
+  $('form-settle').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = $('stl-form-error');
+    errEl.classList.add('hidden');
+    try {
+      await apiFetch('/api/settlements', {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: state.stlMode,
+          otherUserId: $('stl-friend').value,
+          splitIds: state.stlMode === 'selected' ? Array.from(state.stlSelectedSplitIds) : undefined,
+          paymentMethod: $('stl-method').value,
+          note: $('stl-note').value.trim(),
+        }),
+      });
+      closeModal('modal-settle');
+      showToast(state.stlMode === 'net' ? 'Net balance settled across all pending items!' : 'Selected transactions marked settled!');
+      await loadApp();
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
+  });
+
+  // Expense Filters, FX Converter, Admin Controls
   $('expense-search').addEventListener('input', renderExpensesView);
   $('expense-category-filter').addEventListener('change', renderExpensesView);
   $('expense-currency-filter').addEventListener('change', renderExpensesView);
-
-  // FX converter & refresh
   $('conv-amount').addEventListener('input', updateConverterPreview);
   $('conv-from').addEventListener('change', updateConverterPreview);
+
   $('btn-refresh-fx').addEventListener('click', async () => {
     const btn = $('btn-refresh-fx');
     btn.disabled = true;
@@ -1254,18 +2025,6 @@ function bindStaticEvents() {
     }
   });
 
-  // Admin actions
-  $('btn-copy-invite').addEventListener('click', async () => {
-    const val = $('invite-link-input').value;
-    try {
-      await navigator.clipboard.writeText(val);
-      showToast('Invite link copied to clipboard.');
-    } catch {
-      $('invite-link-input').select();
-      showToast('Invite link selected — press Ctrl+C to copy.');
-    }
-  });
-
   $('btn-toggle-lock').addEventListener('click', async () => {
     try {
       const nextLocked = !state.bootstrap.settings.registrationLocked;
@@ -1273,21 +2032,7 @@ function bindStaticEvents() {
         method: 'PATCH',
         body: JSON.stringify({ registrationLocked: nextLocked }),
       });
-      showToast(nextLocked ? 'New friend registration locked.' : 'Registration unlocked.');
-      await loadApp();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
-  });
-
-  $('btn-rotate-invite').addEventListener('click', async () => {
-    if (!window.confirm('Rotate the group invite code? The previous invite link will stop working for new friends.')) return;
-    try {
-      await apiFetch('/api/admin/settings', {
-        method: 'PATCH',
-        body: JSON.stringify({ rotateInviteCode: true }),
-      });
-      showToast('Invite code rotated.');
+      showToast(nextLocked ? 'New sign-ups locked.' : 'New sign-ups unlocked.');
       await loadApp();
     } catch (err) {
       showToast(err.message, 'error');
@@ -1301,7 +2046,6 @@ function bindStaticEvents() {
       showToast('CSV ledger backup downloaded.');
     }
   });
-
   $('btn-export-json').addEventListener('click', (e) => {
     if (state.staticFallback) {
       e.preventDefault();
@@ -1310,150 +2054,14 @@ function bindStaticEvents() {
     }
   });
 
-  // Modal openers & closers
-  $('btn-open-add-expense').addEventListener('click', openAddExpenseModal);
-  $('btn-open-settle').addEventListener('click', () => openSettleModal());
-  $('btn-open-new-group').addEventListener('click', openNewGroupModal);
-
+  // Close modals
   document.querySelectorAll('.modal-close').forEach((btn) => {
     btn.addEventListener('click', () => closeModal(btn.dataset.close));
   });
   document.querySelectorAll('.modal-overlay').forEach((overlay) => {
     overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) closeModal(overlay.id);
+      if (e.target === overlay && overlay.id !== 'modal-confirm-name') closeModal(overlay.id);
     });
-  });
-
-  // Expense modal dynamic interactions
-  $('exp-group').addEventListener('change', () => {
-    const grp = state.bootstrap.groups.find((g) => g.id === $('exp-group').value);
-    if (grp?.defaultCurrency) $('exp-currency').value = grp.defaultCurrency;
-    resetParticipantsForSelectedGroup();
-    updateExpenseFxPreview();
-  });
-  $('exp-amount').addEventListener('input', () => {
-    updateExpenseFxPreview();
-    renderSplitParticipants();
-  });
-  $('exp-currency').addEventListener('change', () => {
-    updateExpenseFxPreview();
-    renderSplitParticipants();
-  });
-  $('split-type-tabs').querySelectorAll('[data-split]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.splitType = btn.dataset.split;
-      updateSplitTabUI();
-      if (state.splitType === 'shares') {
-        for (const uid of Object.keys(state.splitInputs)) {
-          if (state.splitInputs[uid].checked && !state.splitInputs[uid].value) {
-            state.splitInputs[uid].value = 1;
-          }
-        }
-      }
-      renderSplitParticipants();
-    });
-  });
-
-  // Submit Add Expense
-  $('form-add-expense').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const errEl = $('exp-form-error');
-    errEl.classList.add('hidden');
-
-    const amountCents = Math.round(Number($('exp-amount').value) * 100);
-    const activeUsers = state.bootstrap.users.filter((u) => u.isActive);
-    const participants = [];
-
-    for (const u of activeUsers) {
-      const entry = state.splitInputs[u.id];
-      if (!entry?.checked) continue;
-      if (state.splitType === 'equal') {
-        participants.push({ userId: u.id });
-      } else if (state.splitType === 'exact') {
-        participants.push({ userId: u.id, amountCents: Math.round(Number(entry.value || 0) * 100) });
-      } else if (state.splitType === 'percent') {
-        participants.push({ userId: u.id, percent: Number(entry.value || 0) });
-      } else if (state.splitType === 'shares') {
-        participants.push({ userId: u.id, shares: Number(entry.value || 0) });
-      }
-    }
-
-    try {
-      await apiFetch('/api/expenses', {
-        method: 'POST',
-        body: JSON.stringify({
-          description: $('exp-desc').value.trim(),
-          groupId: $('exp-group').value || null,
-          amountCents,
-          currency: $('exp-currency').value,
-          expenseDate: $('exp-date').value,
-          paidBy: $('exp-paid-by').value,
-          category: $('exp-category').value,
-          splitType: state.splitType,
-          participants,
-          note: $('exp-note').value.trim(),
-        }),
-      });
-      closeModal('modal-expense');
-      showToast('Expense saved & balances recalculated.');
-      await loadApp();
-    } catch (err) {
-      errEl.textContent = err.message;
-      errEl.classList.remove('hidden');
-    }
-  });
-
-  // Submit Settlement
-  $('form-settle').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const errEl = $('stl-form-error');
-    errEl.classList.add('hidden');
-    try {
-      await apiFetch('/api/settlements', {
-        method: 'POST',
-        body: JSON.stringify({
-          groupId: state.selectedGroupId !== 'all' && state.selectedGroupId !== 'direct' ? state.selectedGroupId : null,
-          fromUserId: $('stl-from').value,
-          toUserId: $('stl-to').value,
-          amountCents: Math.round(Number($('stl-amount').value) * 100),
-          currency: $('stl-currency').value,
-          paymentMethod: $('stl-method').value,
-          note: $('stl-note').value.trim(),
-        }),
-      });
-      closeModal('modal-settle');
-      showToast('Settlement recorded.');
-      await loadApp();
-    } catch (err) {
-      errEl.textContent = err.message;
-      errEl.classList.remove('hidden');
-    }
-  });
-
-  // Submit New Group
-  $('form-new-group').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const errEl = $('grp-form-error');
-    errEl.classList.add('hidden');
-    const memberIds = Array.from($('grp-members-checklist').querySelectorAll('input:checked')).map((c) => c.value);
-    try {
-      const { group } = await apiFetch('/api/groups', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: $('grp-name').value.trim(),
-          description: $('grp-desc').value.trim(),
-          defaultCurrency: $('grp-currency').value,
-          memberIds,
-        }),
-      });
-      closeModal('modal-group');
-      state.selectedGroupId = group.id;
-      showToast(`Group "${group.name}" created.`);
-      await loadApp();
-    } catch (err) {
-      errEl.textContent = err.message;
-      errEl.classList.remove('hidden');
-    }
   });
 }
 
