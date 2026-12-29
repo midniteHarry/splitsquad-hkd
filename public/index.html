@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow, noarchive">
-  <meta name="description" content="SplitSquad HKD — Private friends-only expense splitting ledger with Google Sign-In, AES-256-GCM encryption, and weekly HKD FX updates.">
+  <meta name="description" content="SplitSquad HKD — Private friends-only expense ledger with Google & Username login, per-group nicknames, dual settlements, and weekly HKD FX updates.">
   <title>SplitSquad HKD — Private Friends Expense Ledger</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -15,7 +15,9 @@
 <body>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <!-- AUTHENTICATION GATE -->
+  <!-- ======================================================================
+       LANDING PAGE / AUTHENTICATION GATE
+       ====================================================================== -->
   <main id="auth-view" class="auth-shell hidden" aria-label="Sign in to SplitSquad">
     <section class="auth-container">
       <div class="auth-brand-panel">
@@ -33,96 +35,96 @@
 
         <h1 class="auth-headline">Shared expenses between friends, settled cleanly in HKD.</h1>
         <p class="auth-lead">
-          Private invite-only Splitwise ledger capped at 20 friends. Multi-currency trips automatically lock to HKD with weekly mid-market exchange rate updates and simplified FPS/PayMe settlements.
+          Sign in with Google or a simple username &amp; password, join friend circles with shareable Group Codes, customize your nickname per group, and settle either by net balance or individual transactions.
         </p>
 
         <ul class="auth-pillars">
           <li>
             <span class="pillar-dot"></span>
             <div>
-              <strong>Google Sign-In Identity</strong>
-              <span>Immutable Google UID &amp; login audit record for every friend.</span>
+              <strong>Per-Group Preferred Names</strong>
+              <span>Be "Harry" in Tokyo Trip, "LamLam" in HK Eats, and "H" on Junk Boat — all tied to one permanent account ID.</span>
             </div>
           </li>
           <li>
             <span class="pillar-dot"></span>
             <div>
-              <strong>Hardened Encryption &amp; RLS</strong>
-              <span>PostgreSQL Row-Level Security, AES-256-GCM encrypted notes &amp; HttpOnly sessions.</span>
+              <strong>Account-to-Account Dual Settlements</strong>
+              <span>Clear everything at once via Net Settlement, or pick specific unpaid transactions without touching other items.</span>
             </div>
           </li>
           <li>
             <span class="pillar-dot"></span>
             <div>
-              <strong>Weekly HKD Currency Sync</strong>
-              <span>12 travel currencies refreshed automatically every Monday 00:00 UTC.</span>
+              <strong>Encrypted &amp; Weekly HKD FX Sync</strong>
+              <span>scrypt passwords, AES-256-GCM notes, PostgreSQL RLS, and automatic Monday HKD currency updates.</span>
             </div>
           </li>
         </ul>
-
-        <div id="auth-capacity-meter" class="capacity-meter">
-          <div class="capacity-row">
-            <span>Friend Roster Capacity</span>
-            <strong id="auth-capacity-label" class="mono">0 / 20 slots</strong>
-          </div>
-          <div class="capacity-track">
-            <div id="auth-capacity-fill" class="capacity-fill" style="width: 0%"></div>
-          </div>
-        </div>
       </div>
 
       <div class="auth-card">
         <div id="auth-mode-banner" class="mode-banner"></div>
 
-        <!-- Live Supabase Google OAuth Panel -->
-        <div id="auth-live-panel" class="hidden">
-          <h2 class="auth-card-title">Sign in with Google</h2>
-          <p class="auth-card-sub">Existing friends sign in directly. New friends need the shared group invite code.</p>
-
-          <div class="form-group">
-            <label for="live-invite-code">Group Invite Code <span class="label-hint">(first-time registration)</span></label>
-            <input type="text" id="live-invite-code" placeholder="e.g. HK-FRIENDS-2026" autocomplete="off">
-          </div>
-
-          <button type="button" id="btn-google-oauth" class="btn btn-google btn-full">
-            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-              <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
-              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"/>
-              <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"/>
-              <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"/>
-            </svg>
-            <span>Continue with Google</span>
-          </button>
+        <div class="auth-tabs" role="tablist">
+          <button type="button" id="tab-auth-credentials" class="auth-tab active" role="tab" aria-selected="true">Username &amp; Password</button>
+          <button type="button" id="tab-auth-google" class="auth-tab" role="tab" aria-selected="false">Google 1-Click</button>
         </div>
 
-        <!-- Sandbox Prototype Google Sign-In Panel -->
-        <div id="auth-sandbox-panel" class="hidden">
-          <div class="auth-tabs" role="tablist">
-            <button type="button" id="tab-existing-google" class="auth-tab active" role="tab" aria-selected="true">Existing Friends</button>
-            <button type="button" id="tab-register-google" class="auth-tab" role="tab" aria-selected="false">New Friend Sign-Up</button>
+        <!-- TAB 1: USERNAME + PASSWORD (LOGIN OR CREATE ACCOUNT) -->
+        <div id="panel-auth-credentials">
+          <div class="sub-toggle-row">
+            <button type="button" id="btn-cred-mode-login" class="seg-btn active">Sign In</button>
+            <button type="button" id="btn-cred-mode-register" class="seg-btn">Create Account</button>
           </div>
 
-          <div id="sandbox-existing-view">
-            <p class="auth-card-sub">Choose a friend’s Google account to preview the live HKD ledger, balances, and admin controls.</p>
-            <div id="sandbox-account-list" class="sandbox-account-list"></div>
-          </div>
-
-          <form id="sandbox-register-form" class="hidden">
-            <p class="auth-card-sub">Test the invite-only registration gate and 20-user cap with a new Gmail account.</p>
+          <form id="form-credentials">
+            <p id="cred-helper-text" class="auth-card-sub">
+              Sign in with your username and password. (Demo accounts: <code class="mono">harry</code> / <code class="mono">123</code>)
+            </p>
             <div class="form-group">
-              <label for="reg-name">Full Name</label>
-              <input type="text" id="reg-name" placeholder="e.g. Jason Cheung" required maxlength="60">
+              <label for="auth-username">Username</label>
+              <input type="text" id="auth-username" placeholder="e.g. harry or a" required autocomplete="username">
             </div>
             <div class="form-group">
-              <label for="reg-email">Gmail Address</label>
-              <input type="email" id="reg-email" placeholder="jason.cheung@gmail.com" required>
+              <label for="auth-password">Password <span class="label-hint">(any length accepted)</span></label>
+              <input type="password" id="auth-password" placeholder="e.g. 123" required autocomplete="current-password">
             </div>
-            <div class="form-group">
-              <label for="reg-invite">Invite Code <span id="reg-invite-hint" class="label-hint mono"></span></label>
-              <input type="text" id="reg-invite" placeholder="Enter group invite code" required autocomplete="off">
-            </div>
-            <button type="submit" id="btn-sandbox-register" class="btn btn-primary btn-full">Register &amp; Sign In with Google</button>
+            <button type="submit" id="btn-cred-submit" class="btn btn-primary btn-full">Sign In</button>
           </form>
+        </div>
+
+        <!-- TAB 2: GOOGLE 1-CLICK SIGN-IN -->
+        <div id="panel-auth-google" class="hidden">
+          <!-- Live Supabase Google OAuth -->
+          <div id="auth-live-google" class="hidden">
+            <p class="auth-card-sub">Authenticate in one click with your Google account. New accounts get a unique ID and confirm their Master Display Name.</p>
+            <button type="button" id="btn-google-oauth" class="btn btn-google btn-full">
+              <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
+                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"/>
+                <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"/>
+                <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"/>
+              </svg>
+              <span>Continue with Google</span>
+            </button>
+          </div>
+
+          <!-- Sandbox Google 1-Click Picker -->
+          <div id="auth-sandbox-google" class="hidden">
+            <p class="auth-card-sub">Pick an existing friend's Google account to preview groups, nicknames &amp; settlements, or sign in as a brand-new Google user.</p>
+            <div id="sandbox-account-list" class="sandbox-account-list"></div>
+
+            <div class="sidebar-divider"></div>
+
+            <form id="form-sandbox-new-google" class="new-google-form">
+              <label for="new-google-email" class="mini-label">Or test fresh Google onboarding (blank dashboard)</label>
+              <div class="invite-copy-row">
+                <input type="email" id="new-google-email" placeholder="new.friend@gmail.com" required>
+                <button type="submit" class="btn btn-secondary btn-sm">Google Sign-In</button>
+              </div>
+            </form>
+          </div>
         </div>
 
         <p id="auth-error-msg" class="inline-error hidden" role="alert"></p>
@@ -130,7 +132,9 @@
     </section>
   </main>
 
-  <!-- AUTHENTICATED APPLICATION SHELL -->
+  <!-- ======================================================================
+       AUTHENTICATED APPLICATION SHELL
+       ====================================================================== -->
   <div id="app-view" class="app-shell hidden">
     <div id="sidebar-backdrop" class="sidebar-backdrop hidden"></div>
 
@@ -152,6 +156,7 @@
         </button>
       </div>
 
+      <!-- Main Navigation -->
       <nav class="nav-section" aria-label="Main sections">
         <button type="button" class="nav-item active" data-view="overview" id="nav-overview">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
@@ -166,23 +171,32 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
           <span>FX Rates</span>
         </button>
-        <button type="button" class="nav-item" data-view="activity" id="nav-activity">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg>
-          <span>Activity Log</span>
-        </button>
-        <button type="button" class="nav-item" data-view="admin" id="nav-admin">
+        <!-- Strictly visible to global Admin ONLY -->
+        <button type="button" class="nav-item hidden" data-view="admin" id="nav-admin">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-          <span>Friends &amp; Security</span>
+          <span>Admin &amp; Security</span>
         </button>
       </nav>
 
       <div class="sidebar-divider"></div>
 
-      <div class="groups-header">
-        <span class="sidebar-label">Groups</span>
-        <button type="button" id="btn-open-new-group" class="text-btn" title="Create new group">+ New</button>
+      <!-- FRIENDS SECTION (ABOVE GROUPS — auto-populated from shared groups) -->
+      <div class="sidebar-scroll">
+        <div class="groups-header">
+          <span class="sidebar-label">Friends</span>
+          <span id="sidebar-friends-count" class="mini-count mono">0</span>
+        </div>
+        <div id="sidebar-friends" class="group-list compact-list"></div>
+
+        <div class="sidebar-divider"></div>
+
+        <!-- GROUPS SECTION (BELOW FRIENDS) -->
+        <div class="groups-header">
+          <span class="sidebar-label">Groups</span>
+          <button type="button" id="btn-open-new-group" class="text-btn plus-new-btn" title="Create or join a group">+ New</button>
+        </div>
+        <div id="sidebar-groups" class="group-list compact-list"></div>
       </div>
-      <div id="sidebar-groups" class="group-list"></div>
 
       <div class="sidebar-footer">
         <div class="display-currency-row">
@@ -191,12 +205,14 @@
         </div>
 
         <div class="profile-chip">
-          <div id="current-user-avatar" class="avatar sm"></div>
-          <div class="profile-meta">
-            <strong id="current-user-name"></strong>
-            <span id="current-user-email"></span>
-          </div>
-          <button type="button" id="btn-logout" class="icon-btn" title="Sign out / Switch Google account" aria-label="Sign out">
+          <button type="button" id="btn-open-profile" class="profile-chip-main" title="Edit Master Display Name">
+            <div id="current-user-avatar" class="avatar sm"></div>
+            <div class="profile-meta">
+              <strong id="current-user-name"></strong>
+              <span id="current-user-sub"></span>
+            </div>
+          </button>
+          <button type="button" id="btn-logout" class="icon-btn" title="Sign out" aria-label="Sign out">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
           </button>
         </div>
@@ -211,7 +227,7 @@
           </button>
           <div>
             <h1 id="page-title" class="page-title">Overview</h1>
-            <p id="page-subtitle" class="page-subtitle">All groups &amp; direct splits</p>
+            <p id="page-subtitle" class="page-subtitle">Account-to-account balances in HKD</p>
           </div>
         </div>
         <div class="topbar-actions">
@@ -221,6 +237,25 @@
       </header>
 
       <main class="content-area">
+        <!-- BLANK ONBOARDING BANNER (Shown ONLY when user has 0 groups) -->
+        <section id="empty-groups-onboarding" class="onboarding-empty hidden" aria-label="Get started">
+          <div class="onboarding-arrow-badge" aria-hidden="true">
+            <svg width="46" height="28" viewBox="0 0 46 28" fill="none">
+              <path d="M44 22C28 24 18 16 6 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+              <path d="M13 5L5 7.5L8.5 15" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span>Click <strong>+ New</strong> next to <strong>GROUPS</strong></span>
+          </div>
+          <h2>Welcome! Join or create your first group</h2>
+          <p>
+            Your dashboard is completely private until you create a new group (generating a shareable code) or enter a Group Code from a friend. Once you share a group with someone, they automatically appear under <strong>Friends</strong> for 1-on-1 splits too.
+          </p>
+          <div class="onboarding-cta-row">
+            <button type="button" id="btn-empty-create-group" class="btn btn-primary">Create New Group</button>
+            <button type="button" id="btn-empty-join-group" class="btn btn-secondary">Join with Group Code</button>
+          </div>
+        </section>
+
         <!-- VIEW 1: OVERVIEW -->
         <section id="view-overview" class="view-section">
           <div class="kpi-strip">
@@ -230,9 +265,9 @@
               <span id="kpi-net-note" class="kpi-sub">All settled up</span>
             </article>
             <article class="kpi-card">
-              <span class="kpi-label">Owed to You</span>
+              <span class="kpi-label">To Collect</span>
               <strong id="kpi-owed-to-you" class="kpi-value mono positive">HK$0.00</strong>
-              <span class="kpi-sub">Across active balances</span>
+              <span class="kpi-sub">Friends owe you</span>
             </article>
             <article class="kpi-card">
               <span class="kpi-label">You Owe</span>
@@ -240,43 +275,31 @@
               <span class="kpi-sub">Settle via FPS / PayMe</span>
             </article>
             <article class="kpi-card">
-              <span class="kpi-label">Total Group Spend</span>
+              <span class="kpi-label">Total Logged Spend</span>
               <strong id="kpi-total-spend" class="kpi-value mono">HK$0.00</strong>
               <span id="kpi-fx-stamp" class="kpi-sub">HKD base ledger</span>
-            </article>
-          </div>
-
-          <div class="overview-grid">
-            <article class="panel">
-              <div class="panel-header">
-                <div>
-                  <h2>Suggested Settlements</h2>
-                  <p class="panel-sub">Minimum transfers to clear every balance</p>
-                </div>
-                <div class="segmented" role="group" aria-label="Balance view mode">
-                  <button type="button" id="btn-mode-simplified" class="seg-btn active">Simplified</button>
-                  <button type="button" id="btn-mode-detailed" class="seg-btn">Detailed</button>
-                </div>
-              </div>
-              <div id="transfers-list" class="transfer-list"></div>
-            </article>
-
-            <article class="panel">
-              <div class="panel-header">
-                <div>
-                  <h2>Friend Balances</h2>
-                  <p class="panel-sub">Net position per member in <span id="balances-currency-tag" class="mono">HKD</span></p>
-                </div>
-              </div>
-              <div id="member-balances-list" class="member-balance-list"></div>
             </article>
           </div>
 
           <article class="panel">
             <div class="panel-header">
               <div>
-                <h2>Recent Expenses &amp; Settlements</h2>
-                <p class="panel-sub">Locked FX snapshots prevent historical drift</p>
+                <h2>Who You Owe &amp; Who Owes You</h2>
+                <p class="panel-sub">Account-to-account balances broken down by group (with group preferred names) &amp; 1-on-1</p>
+              </div>
+              <div class="segmented" role="group" aria-label="Overview grouping">
+                <button type="button" id="btn-ov-by-friend" class="seg-btn active">By Friend</button>
+                <button type="button" id="btn-ov-by-group" class="seg-btn">By Group</button>
+              </div>
+            </div>
+            <div id="overview-balances-list" class="account-balance-grid"></div>
+          </article>
+
+          <article class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Recent Transactions</h2>
+                <p class="panel-sub">Per-transaction Pending / Settled status with locked HKD FX snapshots</p>
               </div>
               <button type="button" id="btn-view-all-expenses" class="text-btn">View all expenses →</button>
             </div>
@@ -284,15 +307,104 @@
           </article>
         </section>
 
-        <!-- VIEW 2: EXPENSES -->
+        <!-- VIEW 2: GROUP DETAIL VIEW -->
+        <section id="view-group" class="view-section hidden">
+          <article class="panel group-banner-panel">
+            <div class="group-banner-top">
+              <div>
+                <div class="group-title-line">
+                  <h2 id="grp-detail-name">Group</h2>
+                  <span id="grp-detail-currency" class="currency-pill">HKD</span>
+                </div>
+                <p id="grp-detail-desc" class="panel-sub"></p>
+              </div>
+              <div class="group-code-box">
+                <span class="mini-label">Group Join Code</span>
+                <div class="group-code-actions">
+                  <code id="grp-detail-code" class="group-code-pill mono"></code>
+                  <button type="button" id="btn-copy-group-code" class="btn btn-secondary btn-sm">Copy</button>
+                  <button type="button" id="btn-rotate-group-code" class="btn btn-secondary btn-sm hidden">Rotate</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="group-members-bar">
+              <div class="group-members-left">
+                <span class="mini-label">Members &amp; Preferred Names in This Group</span>
+                <div id="grp-detail-members" class="member-chip-list"></div>
+              </div>
+              <div class="group-members-actions">
+                <button type="button" id="btn-edit-my-nickname" class="btn btn-secondary btn-sm">Edit My Nickname</button>
+                <button type="button" id="btn-leave-group" class="btn btn-danger-ghost">Leave Group</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Group Expenses</h2>
+                <p id="grp-expenses-summary" class="panel-sub"></p>
+              </div>
+            </div>
+            <div id="grp-expenses-list" class="ledger-list"></div>
+          </article>
+        </section>
+
+        <!-- VIEW 3: FRIEND DETAIL VIEW (1-ON-1 + SHARED GROUP BREAKDOWN) -->
+        <section id="view-friend" class="view-section hidden">
+          <article class="panel friend-banner-panel">
+            <div class="friend-banner-row">
+              <div class="friend-banner-left">
+                <div id="frd-detail-avatar" class="avatar"></div>
+                <div>
+                  <h2 id="frd-detail-name" style="margin:0;font-size:18px">Friend</h2>
+                  <p id="frd-detail-shared" class="panel-sub"></p>
+                </div>
+              </div>
+              <div class="friend-banner-right">
+                <div class="friend-net-box">
+                  <span class="mini-label">Account-to-Account Net</span>
+                  <strong id="frd-detail-net" class="mono">HK$0.00</strong>
+                </div>
+                <button type="button" id="btn-friend-settle" class="btn btn-primary btn-sm">Settle Up</button>
+                <button type="button" id="btn-friend-add-exp" class="btn btn-secondary btn-sm">+ 1-on-1 Expense</button>
+              </div>
+            </div>
+            <div id="frd-context-breakdown" class="context-breakdown-row"></div>
+          </article>
+
+          <article class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>1-on-1 Expenses &amp; Shared Transactions</h2>
+                <p class="panel-sub">All pending &amp; settled items between your two accounts</p>
+              </div>
+            </div>
+            <div id="frd-expenses-list" class="ledger-list"></div>
+          </article>
+
+          <article class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Settlement History with This Friend</h2>
+                <p class="panel-sub">Net settlements &amp; selected transaction settlements (undoable anytime)</p>
+              </div>
+            </div>
+            <div id="frd-settlements-list" class="ledger-list"></div>
+          </article>
+        </section>
+
+        <!-- VIEW 4: ALL EXPENSES & SETTLEMENTS -->
         <section id="view-expenses" class="view-section hidden">
           <div class="filter-bar">
             <div class="search-wrap">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <input type="search" id="expense-search" placeholder="Search description, friend, or encrypted note…">
+              <input type="search" id="expense-search" placeholder="Search description, friend, nickname, or encrypted note…">
             </div>
             <select id="expense-category-filter" class="filter-select">
               <option value="all">All Categories</option>
+              <option value="none">No Category</option>
               <option value="dining">Dining &amp; Drinks</option>
               <option value="stay">Flights &amp; Stay</option>
               <option value="transport">Transport</option>
@@ -310,7 +422,7 @@
           <article class="panel">
             <div class="panel-header">
               <div>
-                <h2 id="expenses-table-heading">All Expenses</h2>
+                <h2>All Your Expenses</h2>
                 <p id="expenses-table-summary" class="panel-sub"></p>
               </div>
             </div>
@@ -320,15 +432,15 @@
           <article class="panel">
             <div class="panel-header">
               <div>
-                <h2>Recorded Settlements</h2>
-                <p class="panel-sub">FPS, PayMe, AlipayHK, Bank Transfer &amp; Cash repayments</p>
+                <h2>Your Settlement History</h2>
+                <p class="panel-sub">Net &amp; selected transaction settlements (click Undo to reopen linked splits)</p>
               </div>
             </div>
             <div id="all-settlements-list" class="ledger-list"></div>
           </article>
         </section>
 
-        <!-- VIEW 3: WEEKLY FX RATES -->
+        <!-- VIEW 5: WEEKLY FX RATES -->
         <section id="view-fx" class="view-section hidden">
           <div class="fx-header-grid">
             <article class="panel">
@@ -337,7 +449,7 @@
                   <h2>Weekly HKD Exchange Rates</h2>
                   <p id="fx-meta-line" class="panel-sub"></p>
                 </div>
-                <button type="button" id="btn-refresh-fx" class="btn btn-secondary">Refresh Rates Now</button>
+                <button type="button" id="btn-refresh-fx" class="btn btn-secondary hidden">Refresh Rates Now</button>
               </div>
               <div id="fx-rates-grid" class="fx-grid"></div>
             </article>
@@ -366,63 +478,35 @@
                   <span id="conv-rate-detail" class="converter-rate mono"></span>
                 </div>
                 <p class="helper-text">
-                  Vercel Cron automatically refreshes rates every Monday at 00:00 UTC (<span class="mono">/api/cron/refresh-fx</span>) and keeps your Supabase free PostgreSQL instance awake. Existing expenses keep their locked creation-time FX rate.
+                  Vercel Cron automatically refreshes HKD rates every Monday at 00:00 UTC (<span class="mono">/api/cron/refresh-fx</span>). Historical expenses keep their locked creation-time FX rate.
                 </p>
               </div>
             </article>
           </div>
         </section>
 
-        <!-- VIEW 4: ACTIVITY AUDIT LOG -->
-        <section id="view-activity" class="view-section hidden">
-          <article class="panel">
-            <div class="panel-header">
-              <div>
-                <h2>Immutable Audit Trail</h2>
-                <p class="panel-sub">Every Google sign-in, expense, settlement, FX refresh, and admin action</p>
-              </div>
-            </div>
-            <div id="audit-log-list" class="audit-list"></div>
-          </article>
-        </section>
-
-        <!-- VIEW 5: FRIENDS, ADMIN & SECURITY -->
+        <!-- VIEW 6: ADMIN & SECURITY (STRICTLY ADMIN-ONLY, INCLUDES AUDIT LOG) -->
         <section id="view-admin" class="view-section hidden">
           <div class="admin-grid">
             <article class="panel">
               <div class="panel-header">
                 <div>
-                  <h2>Invite &amp; Access Controls</h2>
-                  <p class="panel-sub">Private friends-only registration capped at <span id="admin-cap-text" class="mono">20</span> users</p>
+                  <h2>Access &amp; Backup Controls</h2>
+                  <p class="panel-sub">Visible only to the global Admin (first registered account)</p>
                 </div>
-                <span id="admin-lock-badge" class="status-pill">Open with Invite</span>
+                <span id="admin-lock-badge" class="status-pill">Registration Open</span>
               </div>
 
-              <div id="admin-controls-body" class="admin-controls">
-                <div class="invite-box">
-                  <label>Shareable Friend Invite Link</label>
-                  <div class="invite-copy-row">
-                    <input type="text" id="invite-link-input" readonly class="mono">
-                    <button type="button" id="btn-copy-invite" class="btn btn-primary">Copy Link</button>
-                  </div>
-                </div>
-
-                <div class="admin-action-row">
-                  <button type="button" id="btn-toggle-lock" class="btn btn-secondary">Lock Registration</button>
-                  <button type="button" id="btn-rotate-invite" class="btn btn-secondary">Rotate Invite Code</button>
-                </div>
-              </div>
-
-              <div id="non-admin-notice" class="notice-box hidden">
-                Signed in as a friend member. Only the group admin can rotate invite codes, lock sign-ups, or deactivate members.
+              <div class="admin-action-row" style="margin-bottom:14px">
+                <button type="button" id="btn-toggle-lock" class="btn btn-secondary">Lock New Sign-Ups</button>
               </div>
 
               <div class="sidebar-divider"></div>
 
               <div class="backup-row">
                 <div>
-                  <strong>Ledger Backups</strong>
-                  <p class="panel-sub">Export full HKD history anytime (formula-injection safe CSV or JSON)</p>
+                  <strong>Full Ledger Backups</strong>
+                  <p class="panel-sub">Formula-injection safe CSV or JSON export</p>
                 </div>
                 <div class="backup-actions">
                   <a id="btn-export-csv" href="/api/admin/export?format=csv" class="btn btn-secondary" download>Export CSV</a>
@@ -435,7 +519,7 @@
               <div class="panel-header">
                 <div>
                   <h2>Security &amp; Encryption Posture</h2>
-                  <p class="panel-sub">Defense-in-depth protections built into Option A</p>
+                  <p class="panel-sub">Defense-in-depth protections built into SplitSquad v2</p>
                 </div>
               </div>
               <ul id="security-checklist" class="security-list"></ul>
@@ -443,10 +527,10 @@
               <div class="phase2-card">
                 <div class="phase2-head">
                   <span class="phase2-tag">Phase 2 Roadmap</span>
-                  <strong>Discord Server Bot &amp; Targeted User DMs</strong>
+                  <strong>Discord Bot &amp; Mobile Web Push Notifications</strong>
                 </div>
                 <p>
-                  Deferred to Phase 2 per your plan. The PostgreSQL schema already includes AES-256-GCM encrypted <code class="mono">discord_user_id_enc</code> and DM preference columns so server channel embeds &amp; 1-click user DM nudges plug straight in via stateless Discord REST API calls.
+                  Saving an expense is wired for Phase 2 notification dispatch: private Discord channel embeds, targeted user DMs, and mobile web push alerts using AES-256-GCM encrypted endpoints already prepared in PostgreSQL.
                 </p>
               </div>
             </article>
@@ -455,7 +539,7 @@
           <article class="panel">
             <div class="panel-header">
               <div>
-                <h2>Registered Friends &amp; Google Login Records</h2>
+                <h2>Registered Accounts &amp; Password Reset</h2>
                 <p id="member-roster-summary" class="panel-sub"></p>
               </div>
             </div>
@@ -463,25 +547,170 @@
               <table class="roster-table">
                 <thead>
                   <tr>
-                    <th>Friend</th>
-                    <th>Google Email</th>
+                    <th>Master Name &amp; ID</th>
+                    <th>Auth Method</th>
                     <th>Role</th>
                     <th>Logins</th>
                     <th>Last Sign-In</th>
                     <th>Status</th>
-                    <th>Action</th>
+                    <th>Admin Actions</th>
                   </tr>
                 </thead>
                 <tbody id="roster-tbody"></tbody>
               </table>
             </div>
           </article>
+
+          <article class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Immutable Activity Audit Log</h2>
+                <p class="panel-sub">Every sign-in, group join, nickname edit, expense, settlement, and admin action</p>
+              </div>
+            </div>
+            <div id="audit-log-list" class="audit-list"></div>
+          </article>
         </section>
       </main>
     </div>
   </div>
 
-  <!-- MODAL 1: ADD EXPENSE -->
+  <!-- ======================================================================
+       MODAL 1: 1-STEP CONFIRM MASTER DISPLAY NAME (First-Time Onboarding)
+       ====================================================================== -->
+  <div id="modal-confirm-name" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-confirm-name-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-confirm-name-title">Confirm Your Master Display Name</h2>
+      </div>
+      <form id="form-confirm-name" class="modal-body">
+        <p class="panel-sub" style="margin-bottom:14px">
+          This is your account's Master Name (shown at the bottom-left and in Friend search). Inside each group, you can still choose a different preferred nickname (like "Harry", "LamLam", or "H").
+        </p>
+        <div class="form-group">
+          <label for="confirm-display-name">Master Display Name</label>
+          <input type="text" id="confirm-display-name" placeholder="e.g. Harry Lam" required maxlength="60">
+        </div>
+        <p id="confirm-name-error" class="inline-error hidden" role="alert"></p>
+        <div class="modal-footer">
+          <button type="submit" class="btn btn-primary btn-full">Save &amp; Enter Dashboard</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       MODAL 2: PROFILE SETTINGS (Edit Master Name / Link Google)
+       ====================================================================== -->
+  <div id="modal-profile" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-profile-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-profile-title">Account Profile</h2>
+        <button type="button" class="icon-btn modal-close" data-close="modal-profile" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="form-profile" class="modal-body">
+        <div class="form-group">
+          <label>Permanent User ID</label>
+          <input type="text" id="profile-uid" readonly class="mono">
+        </div>
+        <div class="form-group">
+          <label for="profile-display-name">Master Display Name</label>
+          <input type="text" id="profile-display-name" required maxlength="60">
+        </div>
+        <div class="form-group">
+          <label for="profile-google-email">Linked Google Email <span class="label-hint">(optional)</span></label>
+          <input type="email" id="profile-google-email" placeholder="your.name@gmail.com">
+        </div>
+        <p id="profile-form-error" class="inline-error hidden" role="alert"></p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary modal-close" data-close="modal-profile">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Profile</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       MODAL 3: CREATE NEW GROUP OR JOIN WITH CODE (+ New)
+       ====================================================================== -->
+  <div id="modal-group" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-group-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-group-title">Create or Join a Group</h2>
+        <button type="button" class="icon-btn modal-close" data-close="modal-group" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="auth-tabs" role="tablist">
+          <button type="button" id="tab-group-create" class="auth-tab active">Create New Group</button>
+          <button type="button" id="tab-group-join" class="auth-tab">Join with Code</button>
+        </div>
+
+        <!-- Create New Group Form -->
+        <form id="form-new-group">
+          <div class="form-group">
+            <label for="grp-name">Group Name</label>
+            <input type="text" id="grp-name" placeholder="e.g. Osaka Cherry Blossom Trip" required maxlength="80">
+          </div>
+          <div class="form-group">
+            <label for="grp-desc">Description <span class="label-hint">(optional)</span></label>
+            <input type="text" id="grp-desc" placeholder="Flights, ramen, hotels & trains" maxlength="160">
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="grp-currency">Default Currency</label>
+              <select id="grp-currency" class="mono"></select>
+            </div>
+            <div class="form-group">
+              <label for="grp-create-nickname">Your Preferred Name Here</label>
+              <input type="text" id="grp-create-nickname" placeholder="e.g. Harry or H" required maxlength="40">
+            </div>
+          </div>
+          <p class="helper-text" style="margin-bottom:10px">A unique shareable Group Code will be generated automatically so you can invite friends.</p>
+          <p id="grp-create-error" class="inline-error hidden" role="alert"></p>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary modal-close" data-close="modal-group">Cancel</button>
+            <button type="submit" id="btn-submit-group" class="btn btn-primary">Create Group</button>
+          </div>
+        </form>
+
+        <!-- Join Group with Code Form -->
+        <form id="form-join-group" class="hidden">
+          <div class="form-group">
+            <label for="join-group-code">Group Code</label>
+            <div class="invite-copy-row">
+              <input type="text" id="join-group-code" placeholder="e.g. TOKYO-7K2M" required class="mono" autocomplete="off">
+              <button type="button" id="btn-verify-group-code" class="btn btn-secondary">Verify</button>
+            </div>
+          </div>
+
+          <div id="join-group-verified-box" class="verified-group-box hidden">
+            <strong id="join-verified-name"></strong>
+            <span id="join-verified-meta" class="muted"></span>
+          </div>
+
+          <div id="join-nickname-wrap" class="form-group hidden">
+            <label for="join-group-nickname">Your Preferred Name in This Group</label>
+            <input type="text" id="join-group-nickname" placeholder="e.g. LamLam" required maxlength="40">
+            <span class="helper-text">Must be unique within this group; payers will see this name when splitting expenses.</span>
+          </div>
+
+          <p id="grp-join-error" class="inline-error hidden" role="alert"></p>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary modal-close" data-close="modal-group">Cancel</button>
+            <button type="submit" id="btn-submit-join-group" class="btn btn-primary" disabled>Join Group</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       MODAL 4: ADD EXPENSE (GROUP / FRIEND TOGGLE, OPTIONAL CATEGORY)
+       ====================================================================== -->
   <div id="modal-expense" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-expense-title">
     <div class="modal-card modal-lg">
       <div class="modal-header">
@@ -491,14 +720,27 @@
         </button>
       </div>
       <form id="form-add-expense" class="modal-body">
+        <!-- Group vs Friend Toggle -->
+        <div class="exp-mode-bar">
+          <span class="mini-label">Split Target</span>
+          <div class="segmented" role="group" aria-label="Expense target type">
+            <button type="button" id="btn-exp-target-group" class="seg-btn active">Group</button>
+            <button type="button" id="btn-exp-target-friend" class="seg-btn">Friend (1-on-1)</button>
+          </div>
+        </div>
+
         <div class="form-row-2">
           <div class="form-group">
             <label for="exp-desc">Description</label>
             <input type="text" id="exp-desc" placeholder="e.g. Causeway Bay Hotpot" required maxlength="140">
           </div>
-          <div class="form-group">
+          <div class="form-group" id="exp-group-field">
             <label for="exp-group">Group</label>
             <select id="exp-group"></select>
+          </div>
+          <div class="form-group hidden" id="exp-friend-indicator-field">
+            <label>Selected Friend</label>
+            <input type="text" id="exp-selected-friend-label" readonly placeholder="Choose one friend below">
           </div>
         </div>
 
@@ -525,8 +767,9 @@
             <select id="exp-paid-by"></select>
           </div>
           <div class="form-group">
-            <label for="exp-category">Category</label>
+            <label for="exp-category">Category <span class="label-hint">(optional)</span></label>
             <select id="exp-category">
+              <option value="">None</option>
               <option value="dining">Dining &amp; Drinks</option>
               <option value="stay">Flights &amp; Stay</option>
               <option value="transport">Transport</option>
@@ -539,9 +782,20 @@
           </div>
         </div>
 
+        <!-- Friend Searchable Picker (Shown ONLY when Friend 1-on-1 toggle is active) -->
+        <div id="exp-friend-picker-box" class="friend-picker-box hidden">
+          <div class="friend-picker-head">
+            <label for="exp-friend-search">Select One Friend</label>
+            <span class="label-hint">Search by master name or group nickname</span>
+          </div>
+          <input type="search" id="exp-friend-search" class="friend-search-input" placeholder="Type name or group nickname (e.g. LamLam, Chloe)…">
+          <div id="exp-friend-picker-list" class="friend-picker-list"></div>
+        </div>
+
+        <!-- Split Method Builder -->
         <div class="split-builder">
           <div class="split-builder-head">
-            <label>Split Method</label>
+            <label id="split-builder-label">Split Method</label>
             <div class="segmented" id="split-type-tabs" role="group" aria-label="Split method">
               <button type="button" class="seg-btn active" data-split="equal">Equal</button>
               <button type="button" class="seg-btn" data-split="exact">Exact</button>
@@ -555,7 +809,7 @@
 
         <div class="form-group">
           <label for="exp-note">Private Note <span class="label-hint">(AES-256-GCM encrypted at rest)</span></label>
-          <input type="text" id="exp-note" placeholder="Optional receipt reference, credit card, or breakdown…" maxlength="500">
+          <input type="text" id="exp-note" placeholder="Optional receipt reference or breakdown…" maxlength="500">
         </div>
 
         <p id="exp-form-error" class="inline-error hidden" role="alert"></p>
@@ -568,89 +822,65 @@
     </div>
   </div>
 
-  <!-- MODAL 2: SETTLE UP -->
+  <!-- ======================================================================
+       MODAL 5: DUAL-MODE SETTLE UP (MODE A: NET | MODE B: SELECTED)
+       ====================================================================== -->
   <div id="modal-settle" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-settle-title">
-    <div class="modal-card">
+    <div class="modal-card modal-lg">
       <div class="modal-header">
-        <h2 id="modal-settle-title">Record Settlement</h2>
+        <h2 id="modal-settle-title">Settle Up (Account-to-Account)</h2>
         <button type="button" class="icon-btn modal-close" data-close="modal-settle" aria-label="Close">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
       </div>
       <form id="form-settle" class="modal-body">
-        <div class="form-row-2">
-          <div class="form-group">
-            <label for="stl-from">Payer (From)</label>
-            <select id="stl-from"></select>
-          </div>
-          <div class="form-group">
-            <label for="stl-to">Recipient (To)</label>
-            <select id="stl-to"></select>
-          </div>
-        </div>
-        <div class="form-row-2">
-          <div class="form-group">
-            <label for="stl-amount">Amount</label>
-            <input type="number" id="stl-amount" step="0.01" min="0.01" required class="mono">
-          </div>
-          <div class="form-group">
-            <label for="stl-currency">Currency</label>
-            <select id="stl-currency" class="mono"></select>
-          </div>
-        </div>
         <div class="form-group">
-          <label for="stl-method">Payment Method</label>
-          <select id="stl-method">
-            <option value="FPS">FPS (Faster Payment System)</option>
-            <option value="PayMe">PayMe</option>
-            <option value="AlipayHK">AlipayHK</option>
-            <option value="Bank Transfer">Bank Transfer</option>
-            <option value="Cash">Cash</option>
-          </select>
+          <label for="stl-friend">Friend</label>
+          <select id="stl-friend"></select>
         </div>
-        <div class="form-group">
-          <label for="stl-note">Note <span class="label-hint">(AES-256-GCM encrypted)</span></label>
-          <input type="text" id="stl-note" placeholder="e.g. FPS Ref #88412" maxlength="300">
+
+        <div class="auth-tabs" role="tablist">
+          <button type="button" id="tab-stl-net" class="auth-tab active">A: Net Balance Settlement</button>
+          <button type="button" id="tab-stl-selected" class="auth-tab">B: Selected Transactions</button>
         </div>
+
+        <!-- Mode A: Net Settlement Summary -->
+        <div id="stl-panel-net" class="stl-summary-box"></div>
+
+        <!-- Mode B: Selected Transactions Checklist -->
+        <div id="stl-panel-selected" class="hidden">
+          <div class="stl-direction-row">
+            <span class="mini-label">Direction</span>
+            <div class="segmented" role="group">
+              <button type="button" id="btn-stl-dir-iowe" class="seg-btn active">Items I Owe Friend</button>
+              <button type="button" id="btn-stl-dir-theyowe" class="seg-btn">Items Friend Owes Me</button>
+            </div>
+          </div>
+          <div id="stl-selected-list" class="stl-tx-list"></div>
+          <div id="stl-selected-total-bar" class="stl-selected-total"></div>
+        </div>
+
+        <div class="form-row-2" style="margin-top:14px">
+          <div class="form-group">
+            <label for="stl-method">Payment Method</label>
+            <select id="stl-method">
+              <option value="FPS">FPS (Faster Payment System)</option>
+              <option value="PayMe">PayMe</option>
+              <option value="AlipayHK">AlipayHK</option>
+              <option value="Bank Transfer">Bank Transfer</option>
+              <option value="Cash">Cash</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="stl-note">Note <span class="label-hint">(encrypted)</span></label>
+            <input type="text" id="stl-note" placeholder="e.g. FPS Ref #88412" maxlength="300">
+          </div>
+        </div>
+
         <p id="stl-form-error" class="inline-error hidden" role="alert"></p>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary modal-close" data-close="modal-settle">Cancel</button>
-          <button type="submit" id="btn-submit-settle" class="btn btn-primary">Record Payment</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- MODAL 3: NEW GROUP -->
-  <div id="modal-group" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-group-title">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2 id="modal-group-title">Create Group</h2>
-        <button type="button" class="icon-btn modal-close" data-close="modal-group" aria-label="Close">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
-        </button>
-      </div>
-      <form id="form-new-group" class="modal-body">
-        <div class="form-group">
-          <label for="grp-name">Group Name</label>
-          <input type="text" id="grp-name" placeholder="e.g. Osaka Cherry Blossom Trip" required maxlength="80">
-        </div>
-        <div class="form-group">
-          <label for="grp-desc">Description</label>
-          <input type="text" id="grp-desc" placeholder="Flights, ramen, hotels & trains" maxlength="160">
-        </div>
-        <div class="form-group">
-          <label for="grp-currency">Default Expense Currency</label>
-          <select id="grp-currency" class="mono"></select>
-        </div>
-        <div class="form-group">
-          <label>Friends in Group</label>
-          <div id="grp-members-checklist" class="checklist-grid"></div>
-        </div>
-        <p id="grp-form-error" class="inline-error hidden" role="alert"></p>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary modal-close" data-close="modal-group">Cancel</button>
-          <button type="submit" id="btn-submit-group" class="btn btn-primary">Create Group</button>
+          <button type="submit" id="btn-submit-settle" class="btn btn-primary">Confirm Settlement</button>
         </div>
       </form>
     </div>

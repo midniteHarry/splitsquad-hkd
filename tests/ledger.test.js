@@ -1,19 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeBalances, computeSplits, exportLedgerCsv, simplifyDebts } from '../lib/ledger.js';
+import { computeAccountBalances, computeSplits, computeUserGroupBalance, exportLedgerCsv } from '../lib/ledger.js';
 import { FALLBACK_RATES_PER_HKD, getFxRateToHkd } from '../lib/fx.js';
 
 test('Equal split allocates odd HK cents cleanly with exact sum', () => {
   const res = computeSplits({
-    amountCents: 10000, // HK$100.00
+    amountCents: 10000,
     fxRateToHkd: 1.0,
     splitType: 'equal',
     participants: [{ userId: 'u1' }, { userId: 'u2' }, { userId: 'u3' }],
   });
 
   assert.equal(res.amountHkdCents, 10000);
-  const sum = res.splits.reduce((acc, s) => acc + s.owedHkdCents, 0);
-  assert.equal(sum, 10000);
   assert.deepEqual(
     res.splits.map((s) => s.owedHkdCents),
     [3334, 3333, 3333]
@@ -23,7 +21,7 @@ test('Equal split allocates odd HK cents cleanly with exact sum', () => {
 test('Multi-currency JPY expense locks HKD equivalent with zero rounding drift', () => {
   const rate = getFxRateToHkd('JPY', FALLBACK_RATES_PER_HKD);
   const res = computeSplits({
-    amountCents: 1860000, // ¥18,600 JPY
+    amountCents: 1860000,
     fxRateToHkd: rate,
     splitType: 'shares',
     participants: [
@@ -33,10 +31,8 @@ test('Multi-currency JPY expense locks HKD equivalent with zero rounding drift',
     ],
   });
 
-  const sumOrig = res.splits.reduce((acc, s) => acc + s.owedCents, 0);
-  const sumHkd = res.splits.reduce((acc, s) => acc + s.owedHkdCents, 0);
-  assert.equal(sumOrig, 1860000);
-  assert.equal(sumHkd, res.amountHkdCents);
+  assert.equal(res.splits.reduce((a, s) => a + s.owedCents, 0), 1860000);
+  assert.equal(res.splits.reduce((a, s) => a + s.owedHkdCents, 0), res.amountHkdCents);
 });
 
 test('Exact and percent splits reject invalid totals', () => {
@@ -52,7 +48,6 @@ test('Exact and percent splits reject invalid totals', () => {
       }),
     /Exact splits must equal/
   );
-
   assert.throws(
     () =>
       computeSplits({
@@ -67,65 +62,74 @@ test('Exact and percent splits reject invalid totals', () => {
   );
 });
 
-test('Debt simplification minimizes chained transfers while preserving exact net balances', () => {
-  // Chain: A paid 300 for B, B paid 300 for C => A is +300, B is 0, C is -300 => only 1 transfer: C -> A (300)
-  const users = [{ id: 'A' }, { id: 'B' }, { id: 'C' }];
+test('computeAccountBalances tracks per-friend net balances and group/1-on-1 memory contexts', () => {
   const expenses = [
     {
       id: 'e1',
-      paidBy: 'A',
+      groupId: 'grp_A',
+      description: 'Dinner',
+      currency: 'HKD',
+      expenseDate: '2026-12-28',
+      paidBy: 'tom',
       amountHkdCents: 30000,
-      splits: [{ userId: 'B', owedHkdCents: 30000 }],
+      splits: [
+        { id: 's1', userId: 'tom', owedCents: 15000, owedHkdCents: 15000, settledBySettlementId: null },
+        { id: 's2', userId: 'me', owedCents: 15000, owedHkdCents: 15000, settledBySettlementId: null },
+      ],
     },
     {
       id: 'e2',
-      paidBy: 'B',
-      amountHkdCents: 30000,
-      splits: [{ userId: 'C', owedHkdCents: 30000 }],
+      groupId: null, // 1-on-1
+      description: 'Coffee',
+      currency: 'HKD',
+      expenseDate: '2026-12-29',
+      paidBy: 'me',
+      amountHkdCents: 10000,
+      splits: [
+        { id: 's3', userId: 'me', owedCents: 5000, owedHkdCents: 5000, settledBySettlementId: null },
+        { id: 's4', userId: 'tom', owedCents: 5000, owedHkdCents: 5000, settledBySettlementId: null },
+      ],
     },
   ];
 
-  const bal = computeBalances({ users, expenses, settlements: [] });
-  assert.equal(bal.netBalances.A, 30000);
-  assert.equal(bal.netBalances.B, 0);
-  assert.equal(bal.netBalances.C, -30000);
-  assert.equal(bal.pairwiseTransfers.length, 2);
-  assert.equal(bal.simplifiedTransfers.length, 1);
-  assert.deepEqual(bal.simplifiedTransfers[0], {
-    fromUserId: 'C',
-    toUserId: 'A',
-    amountHkdCents: 30000,
-  });
+  const bal = computeAccountBalances({ currentUserId: 'me', expenses });
+  assert.equal(bal.myNetHkdCents, -10000); // owe 150, collect 50 => -100 HKD
+  assert.equal(bal.byFriend.tom.iOweThemHkdCents, 15000);
+  assert.equal(bal.byFriend.tom.theyOweMeHkdCents, 5000);
+  assert.equal(bal.byFriend.tom.byContext.length, 2);
 
-  // Verify arbitrary multi-party net sum preservation
-  const complex = simplifyDebts({ u1: 12500, u2: -4500, u3: -3000, u4: -5000 });
-  const totalMoved = complex.reduce((acc, t) => acc + t.amountHkdCents, 0);
-  assert.equal(totalMoved, 12500);
+  const grpBal = computeUserGroupBalance('me', 'grp_A', expenses);
+  assert.equal(grpBal.netHkdCents, -15000);
+  assert.equal(grpBal.unsettledCount, 1);
 });
 
-test('CSV export neutralizes spreadsheet formula injection', () => {
+test('CSV export neutralizes spreadsheet formula injection and prints Pending/Settled status', () => {
   const csv = exportLedgerCsv({
     expenses: [
       {
         expenseDate: '2026-12-29',
         groupId: null,
         description: '=HYPERLINK("http://evil")',
-        category: 'dining',
+        category: '',
         paidBy: 'u1',
         currency: 'HKD',
         amountCents: 10000,
         fxRateToHkd: 1,
         amountHkdCents: 10000,
         splitType: 'equal',
-        splits: [{ userId: 'u1', owedHkdCents: 10000 }],
+        splits: [
+          { userId: 'u1', owedHkdCents: 5000, settledBySettlementId: null },
+          { userId: 'u2', owedHkdCents: 5000, settledBySettlementId: 'stl_1' },
+        ],
         note: '+1+1',
       },
     ],
     settlements: [],
-    usersById: { u1: { displayName: 'Harry' } },
+    usersById: { u1: { displayName: 'Harry' }, u2: { displayName: 'Chloe' } },
     groupsById: {},
   });
 
-  assert.ok(csv.includes("'=HYPERLINK"), 'Leading = must be neutralized with single quote');
-  assert.ok(csv.includes("'+1+1"), 'Leading + must be neutralized with single quote');
+  assert.ok(csv.includes("'=HYPERLINK"));
+  assert.ok(csv.includes("'+1+1"));
+  assert.ok(csv.includes('[Settled]'));
 });

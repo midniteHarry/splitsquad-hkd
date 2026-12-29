@@ -1,8 +1,14 @@
 -- ============================================================================
--- SplitSquad HKD — Production PostgreSQL Schema (Supabase)
--- Security: Row-Level Security (RLS) on every table, ACID transactions,
--- integer minor-unit (cents) accounting, 20-user hard cap trigger, and
--- immutable audit logging.
+-- SplitSquad HKD v2 — Production PostgreSQL Schema (Supabase)
+-- Features:
+--   - Dual Auth: Google OAuth + Username/Password (scrypt hashed, no min len)
+--   - First registered account automatically becomes Admin
+--   - Multi-group isolation with shareable Group Join Codes
+--   - Per-group unique (case-insensitive) Preferred Names
+--   - Auto-Friends across shared groups + 1-on-1 Friend Expenses
+--   - Account-to-Account settlements: Mode A (Net) & Mode B (Selected splits)
+--   - Optional Category (default empty), integer cents, AES-256-GCM notes
+--   - Row-Level Security (RLS) enabled on every table
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
@@ -13,73 +19,74 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 CREATE TABLE IF NOT EXISTS public.app_settings (
   id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
   default_currency TEXT NOT NULL DEFAULT 'HKD',
-  max_users INTEGER NOT NULL DEFAULT 20 CHECK (max_users BETWEEN 2 AND 100),
   registration_locked BOOLEAN NOT NULL DEFAULT FALSE,
-  invite_code_hash TEXT,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-INSERT INTO public.app_settings (id, default_currency, max_users, registration_locked)
-VALUES (1, 'HKD', 20, FALSE)
+INSERT INTO public.app_settings (id, default_currency, registration_locked)
+VALUES (1, 'HKD', FALSE)
 ON CONFLICT (id) DO NOTHING;
 
 -- ----------------------------------------------------------------------------
--- 2. User Profiles (Keyed by Supabase Auth / Google OAuth UUID)
+-- 2. User Profiles (Permanent Unique User ID for Google & Username/PW users)
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.profiles (
-  id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  auth_user_id UUID UNIQUE REFERENCES auth.users(id) ON DELETE SET NULL,
+  username TEXT UNIQUE,
+  password_hash TEXT,
   google_sub TEXT UNIQUE,
-  email TEXT NOT NULL UNIQUE,
+  email TEXT UNIQUE,
   display_name TEXT NOT NULL,
+  needs_display_name_confirm BOOLEAN NOT NULL DEFAULT TRUE,
   avatar_url TEXT,
+  avatar_color TEXT NOT NULL DEFAULT '#0F5C43',
   role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member')),
   preferred_currency TEXT NOT NULL DEFAULT 'HKD',
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   login_count INTEGER NOT NULL DEFAULT 1 CHECK (login_count >= 0),
   last_login_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  -- Phase 2 ready: AES-256-GCM encrypted Discord User ID & DM preference
+  -- Phase 2 ready: AES-256-GCM encrypted Discord User ID & Mobile Push subscription
   discord_user_id_enc TEXT,
-  discord_dm_enabled BOOLEAN NOT NULL DEFAULT FALSE
+  discord_dm_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  push_subscription_enc TEXT,
+  CHECK (username IS NOT NULL OR email IS NOT NULL)
 );
 
--- Enforce max_users (default 20) and registration lock atomically using advisory lock
+CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_username_lower
+  ON public.profiles (lower(trim(username)))
+  WHERE username IS NOT NULL;
+
+-- Serialize first-user admin promotion and registration lock check atomically
 CREATE OR REPLACE FUNCTION public.enforce_profile_registration_guard()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
 AS $$
 DECLARE
-  v_max_users INTEGER;
   v_locked BOOLEAN;
-  v_current_count INTEGER;
+  v_existing_count INTEGER;
 BEGIN
-  -- Serialize concurrent signups to prevent race conditions past max_users
   PERFORM pg_advisory_xact_lock(718293041);
 
-  SELECT max_users, registration_locked
-    INTO v_max_users, v_locked
+  SELECT registration_locked
+    INTO v_locked
     FROM public.app_settings
    WHERE id = 1;
 
   SELECT COUNT(*)
-    INTO v_current_count
-    FROM public.profiles
-   WHERE is_active = TRUE;
+    INTO v_existing_count
+    FROM public.profiles;
 
-  -- First user automatically becomes admin and bypasses lock
-  IF v_current_count = 0 THEN
+  -- Very first registered account automatically becomes global Admin
+  IF v_existing_count = 0 THEN
     NEW.role := 'admin';
     RETURN NEW;
   END IF;
 
   IF COALESCE(v_locked, FALSE) THEN
-    RAISE EXCEPTION 'REGISTRATION_LOCKED: Admin has locked new friend sign-ups.'
-      USING ERRCODE = 'P0001';
-  END IF;
-
-  IF v_current_count >= COALESCE(v_max_users, 20) THEN
-    RAISE EXCEPTION 'MAX_USERS_REACHED: Group is capped at % members.', COALESCE(v_max_users, 20)
+    RAISE EXCEPTION 'REGISTRATION_LOCKED: Admin has temporarily locked new account registration.'
       USING ERRCODE = 'P0001';
   END IF;
 
@@ -94,33 +101,64 @@ CREATE TRIGGER trg_enforce_profile_registration_guard
   EXECUTE FUNCTION public.enforce_profile_registration_guard();
 
 -- ----------------------------------------------------------------------------
--- 3. Groups & Membership
+-- 3. Groups & Per-Group Preferred Names
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.groups (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name TEXT NOT NULL CHECK (char_length(trim(name)) BETWEEN 1 AND 80),
-  description TEXT DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
   default_currency TEXT NOT NULL DEFAULT 'HKD',
+  join_code TEXT NOT NULL UNIQUE,
   created_by UUID NOT NULL REFERENCES public.profiles(id),
   archived BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_groups_join_code_upper
+  ON public.groups (upper(trim(join_code)));
+
 CREATE TABLE IF NOT EXISTS public.group_members (
   group_id UUID NOT NULL REFERENCES public.groups(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  preferred_name TEXT NOT NULL CHECK (char_length(trim(preferred_name)) BETWEEN 1 AND 40),
   joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (group_id, user_id)
 );
 
+-- Enforce unique per-group preferred names (case-insensitive)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_group_members_unique_nickname
+  ON public.group_members (group_id, lower(trim(preferred_name)));
+
 -- ----------------------------------------------------------------------------
--- 4. Expenses & Participant Splits (Integer Cents + Locked HKD FX Snapshot)
+-- 4. Settlements (Mode A: Net Settlement, Mode B: Selected Transactions)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.settlements (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  group_id UUID REFERENCES public.groups(id) ON DELETE SET NULL,
+  from_user_id UUID NOT NULL REFERENCES public.profiles(id),
+  to_user_id UUID NOT NULL REFERENCES public.profiles(id),
+  amount_cents BIGINT NOT NULL CHECK (amount_cents >= 0),
+  currency TEXT NOT NULL DEFAULT 'HKD',
+  fx_rate_to_hkd NUMERIC(18, 8) NOT NULL DEFAULT 1.0 CHECK (fx_rate_to_hkd > 0),
+  amount_hkd_cents BIGINT NOT NULL CHECK (amount_hkd_cents >= 0),
+  settlement_mode TEXT NOT NULL DEFAULT 'net' CHECK (settlement_mode IN ('net', 'selected')),
+  payment_method TEXT NOT NULL DEFAULT 'FPS',
+  note_enc TEXT,
+  settled_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  created_by UUID NOT NULL REFERENCES public.profiles(id),
+  CHECK (from_user_id <> to_user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_settlements_users ON public.settlements (from_user_id, to_user_id);
+
+-- ----------------------------------------------------------------------------
+-- 5. Expenses & Participant Splits (Optional Category, Locked HKD FX, Per-Split Status)
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.expenses (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   group_id UUID REFERENCES public.groups(id) ON DELETE SET NULL,
   description TEXT NOT NULL CHECK (char_length(trim(description)) BETWEEN 1 AND 140),
-  category TEXT NOT NULL DEFAULT 'dining',
+  category TEXT NOT NULL DEFAULT '',
   paid_by UUID NOT NULL REFERENCES public.profiles(id),
   amount_cents BIGINT NOT NULL CHECK (amount_cents > 0),
   currency TEXT NOT NULL DEFAULT 'HKD',
@@ -128,7 +166,7 @@ CREATE TABLE IF NOT EXISTS public.expenses (
   amount_hkd_cents BIGINT NOT NULL CHECK (amount_hkd_cents > 0),
   split_type TEXT NOT NULL DEFAULT 'equal' CHECK (split_type IN ('equal', 'exact', 'percent', 'shares')),
   expense_date DATE NOT NULL DEFAULT CURRENT_DATE,
-  note_enc TEXT, -- AES-256-GCM encrypted optional note
+  note_enc TEXT,
   created_by UUID NOT NULL REFERENCES public.profiles(id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -145,31 +183,13 @@ CREATE TABLE IF NOT EXISTS public.expense_splits (
   owed_cents BIGINT NOT NULL CHECK (owed_cents >= 0),
   owed_hkd_cents BIGINT NOT NULL CHECK (owed_hkd_cents >= 0),
   share_value NUMERIC(12, 4) NOT NULL DEFAULT 1,
+  settled_by_settlement_id UUID REFERENCES public.settlements(id) ON DELETE SET NULL,
+  settled_at TIMESTAMPTZ,
   UNIQUE (expense_id, user_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_expense_splits_user ON public.expense_splits (user_id);
-
--- ----------------------------------------------------------------------------
--- 5. Settlements (Payments Between Friends: FPS, PayMe, AlipayHK, Cash, Bank)
--- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS public.settlements (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  group_id UUID REFERENCES public.groups(id) ON DELETE SET NULL,
-  from_user_id UUID NOT NULL REFERENCES public.profiles(id),
-  to_user_id UUID NOT NULL REFERENCES public.profiles(id),
-  amount_cents BIGINT NOT NULL CHECK (amount_cents > 0),
-  currency TEXT NOT NULL DEFAULT 'HKD',
-  fx_rate_to_hkd NUMERIC(18, 8) NOT NULL DEFAULT 1.0 CHECK (fx_rate_to_hkd > 0),
-  amount_hkd_cents BIGINT NOT NULL CHECK (amount_hkd_cents > 0),
-  payment_method TEXT NOT NULL DEFAULT 'FPS',
-  note_enc TEXT,
-  settled_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  created_by UUID NOT NULL REFERENCES public.profiles(id),
-  CHECK (from_user_id <> to_user_id)
-);
-
-CREATE INDEX IF NOT EXISTS idx_settlements_users ON public.settlements (from_user_id, to_user_id);
+CREATE INDEX IF NOT EXISTS idx_expense_splits_settlement ON public.expense_splits (settled_by_settlement_id) WHERE settled_by_settlement_id IS NOT NULL;
 
 -- ----------------------------------------------------------------------------
 -- 6. Weekly Exchange Rates (HKD Base)
@@ -184,7 +204,7 @@ CREATE TABLE IF NOT EXISTS public.exchange_rates (
 );
 
 -- ----------------------------------------------------------------------------
--- 7. Immutable Audit Trail
+-- 7. Immutable Audit Trail (Admin Panel)
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.audit_logs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -200,7 +220,7 @@ CREATE TABLE IF NOT EXISTS public.audit_logs (
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON public.audit_logs (created_at DESC);
 
 -- ----------------------------------------------------------------------------
--- 8. Atomic ACID Expense Creation RPC (Expense + Splits + Audit Log)
+-- 8. Atomic ACID Expense Creation RPC
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.create_expense_atomic(
   p_group_id UUID,
@@ -227,7 +247,6 @@ DECLARE
   v_sum_cents BIGINT := 0;
   v_sum_hkd BIGINT := 0;
 BEGIN
-  -- Verify split totals match exact expense totals (financial integrity check)
   FOR v_split IN SELECT * FROM jsonb_array_elements(p_splits)
   LOOP
     v_sum_cents := v_sum_cents + (v_split->>'owed_cents')::BIGINT;
@@ -243,7 +262,7 @@ BEGIN
     fx_rate_to_hkd, amount_hkd_cents, split_type, expense_date, note_enc, created_by
   )
   VALUES (
-    p_group_id, p_description, p_category, p_paid_by, p_amount_cents, p_currency,
+    p_group_id, p_description, COALESCE(p_category, ''), p_paid_by, p_amount_cents, p_currency,
     p_fx_rate_to_hkd, p_amount_hkd_cents, p_split_type, p_expense_date, p_note_enc, p_created_by
   )
   RETURNING id INTO v_expense_id;
@@ -272,7 +291,9 @@ END;
 $$;
 
 -- ----------------------------------------------------------------------------
--- 9. Strict Row-Level Security (RLS) Policies on Every Table
+-- 9. Strict Row-Level Security (RLS) on Every Table
+-- Note: Server API uses service_role key with explicit session authorization;
+-- RLS denies all direct anonymous/client-side PostgREST access by default.
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.is_active_member()
 RETURNS BOOLEAN
@@ -282,7 +303,7 @@ SECURITY DEFINER
 AS $$
   SELECT EXISTS (
     SELECT 1 FROM public.profiles
-    WHERE id = auth.uid() AND is_active = TRUE
+    WHERE auth_user_id = auth.uid() AND is_active = TRUE
   );
 $$;
 
@@ -294,7 +315,7 @@ SECURITY DEFINER
 AS $$
   SELECT EXISTS (
     SELECT 1 FROM public.profiles
-    WHERE id = auth.uid() AND is_active = TRUE AND role = 'admin'
+    WHERE auth_user_id = auth.uid() AND is_active = TRUE AND role = 'admin'
   );
 $$;
 
@@ -308,48 +329,26 @@ ALTER TABLE public.settlements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.exchange_rates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
 
--- app_settings: active members read, admin updates
-CREATE POLICY "settings_read_members" ON public.app_settings
-  FOR SELECT USING (public.is_active_member());
-CREATE POLICY "settings_update_admin" ON public.app_settings
-  FOR UPDATE USING (public.is_admin_member());
-
--- profiles: active members read, users update own non-role fields, admin updates any
-CREATE POLICY "profiles_read_members" ON public.profiles
-  FOR SELECT USING (public.is_active_member());
-CREATE POLICY "profiles_update_self" ON public.profiles
-  FOR UPDATE USING (auth.uid() = id)
-  WITH CHECK (auth.uid() = id);
-CREATE POLICY "profiles_update_admin" ON public.profiles
-  FOR UPDATE USING (public.is_admin_member());
-
--- groups & group_members
-CREATE POLICY "groups_all_members" ON public.groups
-  FOR ALL USING (public.is_active_member())
-  WITH CHECK (public.is_active_member());
-CREATE POLICY "group_members_all_members" ON public.group_members
-  FOR ALL USING (public.is_active_member())
-  WITH CHECK (public.is_active_member());
-
--- expenses & expense_splits
-CREATE POLICY "expenses_all_members" ON public.expenses
-  FOR ALL USING (public.is_active_member())
-  WITH CHECK (public.is_active_member());
-CREATE POLICY "expense_splits_all_members" ON public.expense_splits
-  FOR ALL USING (public.is_active_member())
-  WITH CHECK (public.is_active_member());
-
--- settlements
-CREATE POLICY "settlements_all_members" ON public.settlements
-  FOR ALL USING (public.is_active_member())
-  WITH CHECK (public.is_active_member());
-
--- exchange_rates: active members read (updates via service role cron)
-CREATE POLICY "exchange_rates_read_members" ON public.exchange_rates
-  FOR SELECT USING (public.is_active_member());
-
--- audit_logs: append-only (members can read and insert, NEVER update or delete)
-CREATE POLICY "audit_logs_read_members" ON public.audit_logs
-  FOR SELECT USING (public.is_active_member());
-CREATE POLICY "audit_logs_insert_members" ON public.audit_logs
-  FOR INSERT WITH CHECK (public.is_active_member());
+CREATE POLICY "settings_read_members" ON public.app_settings FOR SELECT USING (public.is_active_member());
+CREATE POLICY "settings_update_admin" ON public.app_settings FOR UPDATE USING (public.is_admin_member());
+CREATE POLICY "profiles_read_self_or_admin" ON public.profiles FOR SELECT USING (auth_user_id = auth.uid() OR public.is_admin_member());
+CREATE POLICY "profiles_update_admin" ON public.profiles FOR UPDATE USING (public.is_admin_member());
+CREATE POLICY "groups_read_member" ON public.groups FOR SELECT USING (
+  public.is_admin_member() OR EXISTS (
+    SELECT 1 FROM public.group_members gm
+    JOIN public.profiles p ON p.id = gm.user_id
+    WHERE gm.group_id = groups.id AND p.auth_user_id = auth.uid()
+  )
+);
+CREATE POLICY "group_members_read_member" ON public.group_members FOR SELECT USING (
+  public.is_admin_member() OR EXISTS (
+    SELECT 1 FROM public.group_members gm2
+    JOIN public.profiles p ON p.id = gm2.user_id
+    WHERE gm2.group_id = group_members.group_id AND p.auth_user_id = auth.uid()
+  )
+);
+CREATE POLICY "expenses_read_member" ON public.expenses FOR SELECT USING (public.is_active_member());
+CREATE POLICY "expense_splits_read_member" ON public.expense_splits FOR SELECT USING (public.is_active_member());
+CREATE POLICY "settlements_read_member" ON public.settlements FOR SELECT USING (public.is_active_member());
+CREATE POLICY "exchange_rates_read_members" ON public.exchange_rates FOR SELECT USING (public.is_active_member());
+CREATE POLICY "audit_logs_read_admin" ON public.audit_logs FOR SELECT USING (public.is_admin_member());

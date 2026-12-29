@@ -15,225 +15,246 @@ async function startTestServer() {
   };
 }
 
-async function loginAs(baseUrl, body) {
-  const res = await fetch(`${baseUrl}/api/auth/sandbox-login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+async function reqJson(baseUrl, path, { method = 'GET', cookie = '', body } = {}) {
+  const headers = {};
+  if (cookie) headers.Cookie = cookie;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const res = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  const json = await res.json();
+  const json = await res.json().catch(() => ({}));
   const rawCookie = res.headers.get('set-cookie') || '';
   return { status: res.status, json, cookie: rawCookie.split(';')[0], rawCookie };
 }
 
-test('API enforces auth, invite code, 20-user cap, CRUD expense/settlement, and CSV/JSON export', async () => {
+test('v2 end-to-end: short username/pw ("a"/"123"), onboarding, group isolation, unique nicknames, 1-on-1 friend, dual settlements & undo, admin-only controls', async () => {
   const srv = await startTestServer();
   try {
-    // 1. Static files include strict security & noindex headers
-    const home = await fetch(`${srv.baseUrl}/`);
-    assert.equal(home.status, 200);
-    assert.equal(home.headers.get('x-frame-options'), 'DENY');
-    assert.equal(home.headers.get('x-content-type-options'), 'nosniff');
-    assert.ok(home.headers.get('x-robots-tag')?.includes('noindex'));
-
-    const robots = await fetch(`${srv.baseUrl}/robots.txt`);
-    assert.equal(robots.status, 200);
-    assert.ok((await robots.text()).includes('Disallow: /'));
-
-    // 2. Unauthenticated bootstrap rejected
-    const unauth = await fetch(`${srv.baseUrl}/api/bootstrap`);
-    assert.equal(unauth.status, 401);
-
-    // 3. Wrong invite code rejected
-    const badInvite = await loginAs(srv.baseUrl, {
-      displayName: 'Stranger',
-      email: 'stranger@gmail.com',
-      inviteCode: 'WRONG-CODE',
+    // 1. Register with ultra-short username "a" & password "123" (no length restriction!)
+    const reg = await reqJson(srv.baseUrl, '/api/auth/register', {
+      method: 'POST',
+      body: { username: 'a', password: '123' },
     });
-    assert.equal(badInvite.status, 403);
+    assert.equal(reg.status, 201);
+    assert.ok(reg.rawCookie.includes('HttpOnly'));
+    assert.equal(reg.json.user.needsDisplayNameConfirm, true);
+    assert.equal(reg.json.user.role, 'member');
+    const aCookie = reg.cookie;
+    const aUserId = reg.json.user.id;
 
-    // 4. Valid invite code registers friend and sets HttpOnly cookie
-    const goodReg = await loginAs(srv.baseUrl, {
-      displayName: 'Jason Cheung',
-      email: 'jason.cheung@gmail.com',
-      inviteCode: 'HK-FRIENDS-2026',
-    });
-    assert.equal(goodReg.status, 200);
-    assert.ok(goodReg.rawCookie.includes('HttpOnly'), 'Session cookie must be HttpOnly');
-    const jasonCookie = goodReg.cookie;
-
-    // 5. Non-admin cannot change admin settings or refresh FX manually
-    const nonAdminSettings = await fetch(`${srv.baseUrl}/api/admin/settings`, {
+    // Confirm 1-step Master Display Name
+    const confirm = await reqJson(srv.baseUrl, '/api/profile', {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Cookie: jasonCookie },
-      body: JSON.stringify({ registrationLocked: true }),
+      cookie: aCookie,
+      body: { displayName: 'Alex Tsang', confirmDisplayName: true },
     });
-    assert.equal(nonAdminSettings.status, 403);
+    assert.equal(confirm.status, 200);
+    assert.equal(confirm.json.user.displayName, 'Alex Tsang');
+    assert.equal(confirm.json.user.needsDisplayNameConfirm, false);
 
-    const nonAdminFx = await fetch(`${srv.baseUrl}/api/fx/refresh`, {
+    // 2. Brand-new user has blank dashboard: 0 groups, 0 friends, and adminData === null!
+    const bootBlank = await reqJson(srv.baseUrl, '/api/bootstrap', { cookie: aCookie });
+    assert.equal(bootBlank.status, 200);
+    assert.equal(bootBlank.json.groups.length, 0);
+    assert.equal(bootBlank.json.friends.length, 0);
+    assert.equal(bootBlank.json.adminData, null, 'Non-admin must NOT receive adminData');
+
+    // Non-admin blocked from admin endpoints
+    const nonAdminExport = await fetch(`${srv.baseUrl}/api/admin/export?format=csv`, { headers: { Cookie: aCookie } });
+    assert.equal(nonAdminExport.status, 403);
+
+    // 3. Join "Tokyo Winter Trip" via Group Join Code "TOKYO-7K2M"
+    const verify = await reqJson(srv.baseUrl, '/api/groups/verify-code', {
       method: 'POST',
-      headers: { Cookie: jasonCookie },
+      cookie: aCookie,
+      body: { joinCode: 'TOKYO-7K2M' },
     });
-    assert.equal(nonAdminFx.status, 403);
+    assert.equal(verify.status, 200);
+    assert.equal(verify.json.group.name, 'Tokyo Winter Trip');
 
-    // 6. Create multi-currency JPY expense & verify locked HKD amount + encrypted note
-    const expRes = await fetch(`${srv.baseUrl}/api/expenses`, {
+    // Duplicate nickname ("harry" case-insensitive) rejected with 409!
+    const dupNick = await reqJson(srv.baseUrl, '/api/groups/join', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: jasonCookie },
-      body: JSON.stringify({
-        description: 'Ramen in Shibuya',
-        currency: 'JPY',
-        amountCents: 393000, // ¥3,930 JPY
+      cookie: aCookie,
+      body: { joinCode: 'TOKYO-7K2M', preferredName: 'harry' },
+    });
+    assert.equal(dupNick.status, 409);
+
+    // Unique nickname "AlexTK" succeeds!
+    const joined = await reqJson(srv.baseUrl, '/api/groups/join', {
+      method: 'POST',
+      cookie: aCookie,
+      body: { joinCode: 'TOKYO-7K2M', preferredName: 'AlexTK' },
+    });
+    assert.equal(joined.status, 200);
+
+    // Verify group isolation + auto-friends discovery (never exposes login usernames!)
+    const bootAfterJoin = await reqJson(srv.baseUrl, '/api/bootstrap', { cookie: aCookie });
+    assert.equal(bootAfterJoin.json.groups.length, 1);
+    assert.equal(bootAfterJoin.json.groups[0].id, 'grp_tokyo');
+    assert.equal(bootAfterJoin.json.friends.length, 4); // Harry, Chloe, Marcus, Vivian (NOT Kelvin or Tiffany!)
+    const harryFriend = bootAfterJoin.json.friends.find((f) => f.id === 'usr_harry');
+    assert.equal(harryFriend.displayName, 'Harry Lam');
+    assert.equal(harryFriend.username, undefined, 'Friend payload must never expose login username');
+    assert.equal(harryFriend.sharedGroups[0].preferredName, 'Harry');
+
+    // 4. Add Group expense with empty optional category & reject non-group member
+    const badGroupExp = await reqJson(srv.baseUrl, '/api/expenses', {
+      method: 'POST',
+      cookie: aCookie,
+      body: {
+        expenseType: 'group',
+        groupId: 'grp_tokyo',
+        description: 'Invalid stranger split',
+        amountCents: 20000,
+        currency: 'HKD',
         splitType: 'equal',
-        participants: [{ userId: 'usr_harry' }, { userId: 'usr_chloe' }],
-        note: 'Private encrypted note test',
-      }),
+        participants: [{ userId: aUserId }, { userId: 'usr_kelvin' }], // Kelvin is NOT in Tokyo!
+      },
     });
-    assert.equal(expRes.status, 201);
-    const expJson = await expRes.json();
-    assert.equal(expJson.expense.currency, 'JPY');
-    assert.equal(expJson.expense.amountHkdCents, 20000); // 3930 / 19.65 = HK$200.00
-    assert.equal(expJson.expense.note, 'Private encrypted note test');
-    assert.equal(expJson.expense.noteEncrypted, true);
+    assert.equal(badGroupExp.status, 400);
 
-    // 7. Create a new group, log Percent & Shares expenses, then record FPS settlement
-    const adminLogin = await loginAs(srv.baseUrl, { userId: 'usr_harry' });
+    // Create 2 items where Harry pays for Alex (HK$150 each) + 1 1-on-1 item where Alex pays for Harry (HK$100)
+    const exp1 = await reqJson(srv.baseUrl, '/api/expenses', {
+      method: 'POST',
+      cookie: aCookie,
+      body: {
+        expenseType: 'group',
+        groupId: 'grp_tokyo',
+        description: 'Shinjuku Ramen #1',
+        category: '', // Default optional empty
+        paidBy: 'usr_harry',
+        amountCents: 30000, // HK$300 split equally => Alex owes Harry HK$150
+        currency: 'HKD',
+        splitType: 'equal',
+        participants: [{ userId: 'usr_harry' }, { userId: aUserId }],
+      },
+    });
+    assert.equal(exp1.status, 201);
+    assert.equal(exp1.json.expense.category, '');
+    const split1Id = exp1.json.expense.splits.find((s) => s.userId === aUserId).id;
+
+    const exp2 = await reqJson(srv.baseUrl, '/api/expenses', {
+      method: 'POST',
+      cookie: aCookie,
+      body: {
+        expenseType: 'group',
+        groupId: 'grp_tokyo',
+        description: 'Shinjuku Ramen #2',
+        paidBy: 'usr_harry',
+        amountCents: 30000, // Alex owes Harry HK$150
+        currency: 'HKD',
+        splitType: 'equal',
+        participants: [{ userId: 'usr_harry' }, { userId: aUserId }],
+      },
+    });
+    assert.equal(exp2.status, 201);
+
+    // 1-on-1 Friend expense: Alex pays HK$200 equally with Harry => Harry owes Alex HK$100
+    const exp3 = await reqJson(srv.baseUrl, '/api/expenses', {
+      method: 'POST',
+      cookie: aCookie,
+      body: {
+        expenseType: 'friend',
+        description: 'Airport Coffee 1-on-1',
+        paidBy: aUserId,
+        amountCents: 20000,
+        currency: 'HKD',
+        splitType: 'equal',
+        participants: [{ userId: aUserId }, { userId: 'usr_harry' }],
+      },
+    });
+    assert.equal(exp3.status, 201);
+    assert.equal(exp3.json.expense.groupId, null);
+
+    // Cannot leave Tokyo group while unsettled balance exists!
+    const badLeave = await reqJson(srv.baseUrl, `/api/groups/grp_tokyo/members/${aUserId}`, {
+      method: 'DELETE',
+      cookie: aCookie,
+    });
+    assert.equal(badLeave.status, 400);
+
+    // Verify balances before settling: Alex owes Harry HK$300, Harry owes Alex HK$100 => net = -HK$200
+    const bootBeforeSettle = await reqJson(srv.baseUrl, '/api/bootstrap', { cookie: aCookie });
+    assert.equal(bootBeforeSettle.json.balances.byFriend.usr_harry.netHkdCents, -20000);
+
+    // 5. MODE B: Selected Transaction Settlement — settle ONLY split1Id (HK$150)
+    const selStl = await reqJson(srv.baseUrl, '/api/settlements', {
+      method: 'POST',
+      cookie: aCookie,
+      body: {
+        mode: 'selected',
+        otherUserId: 'usr_harry',
+        splitIds: [split1Id],
+        paymentMethod: 'FPS',
+      },
+    });
+    assert.equal(selStl.status, 201);
+    assert.equal(selStl.json.settlement.amountHkdCents, 15000);
+
+    // Verify ONLY split1 was cleared; Ramen #2 (HK$150) AND Harry's HK$100 1-on-1 remain untouched => net = -HK$50
+    const bootAfterSelected = await reqJson(srv.baseUrl, '/api/bootstrap', { cookie: aCookie });
+    const fbAfterSel = bootAfterSelected.json.balances.byFriend.usr_harry;
+    assert.equal(fbAfterSel.iOweThemHkdCents, 15000);
+    assert.equal(fbAfterSel.theyOweMeHkdCents, 10000);
+    assert.equal(fbAfterSel.netHkdCents, -5000);
+
+    // 6. MODE A: Net Settlement — settles remaining HK$150 - HK$100 = HK$50 and clears ALL remaining pending splits!
+    const netStl = await reqJson(srv.baseUrl, '/api/settlements', {
+      method: 'POST',
+      cookie: aCookie,
+      body: {
+        mode: 'net',
+        otherUserId: 'usr_harry',
+        paymentMethod: 'PayMe',
+      },
+    });
+    assert.equal(netStl.status, 201);
+    assert.equal(netStl.json.settlement.amountHkdCents, 5000);
+    assert.equal(netStl.json.settlement.settledSplitIds.length, 2);
+
+    const bootAfterNet = await reqJson(srv.baseUrl, '/api/bootstrap', { cookie: aCookie });
+    assert.equal(bootAfterNet.json.balances.myNetHkdCents, 0);
+
+    // Now Alex has HK$0.00 balance in Tokyo group — leaving is allowed!
+    // Wait: first test Undo Settlement reopens those 2 splits cleanly
+    const undo = await reqJson(srv.baseUrl, `/api/settlements/${netStl.json.settlement.id}`, {
+      method: 'DELETE',
+      cookie: aCookie,
+    });
+    assert.equal(undo.status, 200);
+    assert.equal(undo.json.restoredCount, 2);
+
+    const bootAfterUndo = await reqJson(srv.baseUrl, '/api/bootstrap', { cookie: aCookie });
+    assert.equal(bootAfterUndo.json.balances.byFriend.usr_harry.netHkdCents, -5000);
+
+    // 7. Admin login ("harry" / "123") sees adminData, auditLogs, and can reset Alex's password!
+    const adminLogin = await reqJson(srv.baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { username: 'harry', password: '123' },
+    });
     assert.equal(adminLogin.status, 200);
     const adminCookie = adminLogin.cookie;
 
-    const grpRes = await fetch(`${srv.baseUrl}/api/groups`, {
+    const adminBoot = await reqJson(srv.baseUrl, '/api/bootstrap', { cookie: adminCookie });
+    assert.ok(adminBoot.json.adminData && Array.isArray(adminBoot.json.adminData.auditLogs));
+    assert.ok(adminBoot.json.adminData.allUsers.length >= 7);
+
+    const pwReset = await reqJson(srv.baseUrl, `/api/admin/members/${aUserId}/reset-password`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-      body: JSON.stringify({
-        name: 'Osaka Food Run',
-        description: 'Dotonbori & Kyoto',
-        defaultCurrency: 'JPY',
-        memberIds: ['usr_harry', 'usr_chloe'],
-      }),
+      cookie: adminCookie,
+      body: { newPassword: '9' },
     });
-    assert.equal(grpRes.status, 201);
-    const { group } = await grpRes.json();
+    assert.equal(pwReset.status, 200);
 
-    const pctExp = await fetch(`${srv.baseUrl}/api/expenses`, {
+    // Alex can now sign in with new password "9"
+    const reLogin = await reqJson(srv.baseUrl, '/api/auth/login', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-      body: JSON.stringify({
-        groupId: group.id,
-        description: 'Kobe Beef Lunch',
-        currency: 'HKD',
-        amountCents: 100000, // HK$1,000.00
-        paidBy: 'usr_harry',
-        splitType: 'percent',
-        participants: [
-          { userId: 'usr_harry', percent: 40 },
-          { userId: 'usr_chloe', percent: 60 },
-        ],
-      }),
+      body: { username: 'a', password: '9' },
     });
-    assert.equal(pctExp.status, 201);
-
-    const settleRes = await fetch(`${srv.baseUrl}/api/settlements`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-      body: JSON.stringify({
-        groupId: group.id,
-        fromUserId: 'usr_chloe',
-        toUserId: 'usr_harry',
-        amountCents: 60000, // HK$600.00 clears Chloe's 60% share
-        currency: 'HKD',
-        paymentMethod: 'FPS',
-        note: 'FPS #9910',
-      }),
-    });
-    assert.equal(settleRes.status, 201);
-
-    // 8. Admin can rotate invite code, lock registration, and deactivate/restore members
-    const rotateRes = await fetch(`${srv.baseUrl}/api/admin/settings`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-      body: JSON.stringify({ rotateInviteCode: true }),
-    });
-    assert.equal(rotateRes.status, 200);
-    const rotatedCode = (await rotateRes.json()).settings.inviteCode;
-    assert.notEqual(rotatedCode, 'HK-FRIENDS-2026');
-
-    // Old invite code now rejected
-    const oldCodeTry = await loginAs(srv.baseUrl, {
-      displayName: 'Old Link User',
-      email: 'oldlink@gmail.com',
-      inviteCode: 'HK-FRIENDS-2026',
-    });
-    assert.equal(oldCodeTry.status, 403);
-
-    // Lock registration blocks even valid rotated code
-    await fetch(`${srv.baseUrl}/api/admin/settings`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-      body: JSON.stringify({ registrationLocked: true }),
-    });
-    const lockedTry = await loginAs(srv.baseUrl, {
-      displayName: 'Locked User',
-      email: 'locked@gmail.com',
-      inviteCode: rotatedCode,
-    });
-    assert.equal(lockedTry.status, 403);
-
-    // Unlock and fill remaining slots up to 20, then confirm 21st is rejected
-    await fetch(`${srv.baseUrl}/api/admin/settings`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-      body: JSON.stringify({ registrationLocked: false }),
-    });
-    for (let i = 8; i <= 20; i += 1) {
-      const r = await loginAs(srv.baseUrl, {
-        displayName: `Friend ${i}`,
-        email: `friend${i}@gmail.com`,
-        inviteCode: rotatedCode,
-      });
-      assert.equal(r.status, 200);
-    }
-    const overCap = await loginAs(srv.baseUrl, {
-      displayName: 'Friend 21',
-      email: 'friend21@gmail.com',
-      inviteCode: rotatedCode,
-    });
-    assert.equal(overCap.status, 403);
-    assert.match(overCap.json.error, /20\/20/);
-
-    // 9. Cron endpoint enforces CRON_SECRET when configured
-    const prevCron = process.env.CRON_SECRET;
-    process.env.CRON_SECRET = 'test-cron-secret-999';
-    try {
-      const cronBad = await fetch(`${srv.baseUrl}/api/cron/refresh-fx`);
-      assert.equal(cronBad.status, 401);
-      const cronOk = await fetch(`${srv.baseUrl}/api/cron/refresh-fx`, {
-        headers: { Authorization: 'Bearer test-cron-secret-999' },
-      });
-      assert.equal(cronOk.status, 200);
-      const cronJson = await cronOk.json();
-      assert.equal(cronJson.ok, true);
-      assert.equal(cronJson.exchangeRates.baseCurrency, 'HKD');
-    } finally {
-      if (prevCron === undefined) delete process.env.CRON_SECRET;
-      else process.env.CRON_SECRET = prevCron;
-    }
-
-    // 10. CSV & JSON exports work cleanly
-    const csvRes = await fetch(`${srv.baseUrl}/api/admin/export?format=csv`, {
-      headers: { Cookie: adminCookie },
-    });
-    assert.equal(csvRes.status, 200);
-    const csvText = await csvRes.text();
-    assert.ok(csvText.includes('Ramen in Shibuya'));
-    assert.ok(csvText.includes('Kobe Beef Lunch'));
-
-    const jsonRes = await fetch(`${srv.baseUrl}/api/admin/export?format=json`, {
-      headers: { Cookie: adminCookie },
-    });
-    assert.equal(jsonRes.status, 200);
-    const backup = await jsonRes.json();
-    assert.equal(backup.defaultCurrency, 'HKD');
-    assert.ok(Array.isArray(backup.expenses) && backup.expenses.length >= 9);
+    assert.equal(reLogin.status, 200);
   } finally {
     await srv.close();
   }

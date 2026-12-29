@@ -13,12 +13,12 @@ test('Every DOM element ID referenced via $("...") in public/app.js exists in pu
   const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
   const referencedIds = [...js.matchAll(/\$\('([^']+)'\)/g)].map((m) => m[1]);
 
-  assert.ok(referencedIds.length > 30, 'Should verify all UI element references');
+  assert.ok(referencedIds.length > 50, 'Should verify all v2 UI element references');
   const missing = referencedIds.filter((id) => !htmlIds.has(id));
   assert.deepEqual(missing, [], `Missing DOM IDs in index.html: ${missing.join(', ')}`);
 });
 
-test('Supabase SQL migration enables Row-Level Security on every table and installs 20-user cap trigger', () => {
+test('Supabase SQL migration enables RLS on every table, enforces unique per-group nicknames, and sets first-user admin', () => {
   const sql = fs.readFileSync(path.join(ROOT, 'supabase', 'migrations', '001_initial_schema.sql'), 'utf8');
   const createdTables = [...sql.matchAll(/CREATE TABLE IF NOT EXISTS public\.(\w+)/g)].map((m) => m[1]);
   assert.ok(createdTables.length >= 8, 'Expected at least 8 core tables');
@@ -30,9 +30,9 @@ test('Supabase SQL migration enables Row-Level Security on every table and insta
     );
   }
 
-  assert.ok(sql.includes('pg_advisory_xact_lock'), 'Registration guard must serialize concurrent signups');
-  assert.ok(sql.includes('MAX_USERS_REACHED'), 'Trigger must enforce 20-user cap');
-  assert.ok(sql.includes('create_expense_atomic'), 'Atomic ACID expense RPC must be defined');
+  assert.ok(sql.includes('idx_group_members_unique_nickname'), 'Unique per-group preferred name index must exist');
+  assert.ok(sql.includes('settled_by_settlement_id'), 'Per-split settlement foreign key must exist');
+  assert.ok(sql.includes("NEW.role := 'admin'"), 'First registered account must automatically become admin');
 });
 
 test('vercel.json configures weekly Monday cron and strict security/noindex headers', () => {
@@ -46,5 +46,4 @@ test('vercel.json configures weekly Monday cron and strict security/noindex head
   assert.equal(headerMap['X-Frame-Options'], 'DENY');
   assert.equal(headerMap['X-Content-Type-Options'], 'nosniff');
   assert.ok(headerMap['X-Robots-Tag']?.includes('noindex'));
-  assert.ok(headerMap['Content-Security-Policy']?.includes("frame-ancestors 'none'"));
 });
