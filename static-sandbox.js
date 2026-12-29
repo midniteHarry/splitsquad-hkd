@@ -385,7 +385,6 @@ export async function handleStaticApi(url, options = {}) {
       mode: 'sandbox',
       defaultCurrency: 'HKD',
       registrationLocked: db.settings.registrationLocked,
-      demoAccounts: db.users.filter((u) => u.isActive).map(sanitizeSelf),
       authenticated: Boolean(currentUser),
       currentUser: currentUser ? sanitizeSelf(currentUser) : null,
       currencies: SUPPORTED_CURRENCIES,

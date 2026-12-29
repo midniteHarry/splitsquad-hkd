@@ -64,68 +64,34 @@
       </div>
 
       <div class="auth-card">
-        <div id="auth-mode-banner" class="mode-banner"></div>
-
         <div class="auth-tabs" role="tablist">
-          <button type="button" id="tab-auth-credentials" class="auth-tab active" role="tab" aria-selected="true">Username &amp; Password</button>
-          <button type="button" id="tab-auth-google" class="auth-tab" role="tab" aria-selected="false">Google 1-Click</button>
+          <button type="button" id="btn-cred-mode-login" class="auth-tab active" role="tab" aria-selected="true">Sign In</button>
+          <button type="button" id="btn-cred-mode-register" class="auth-tab" role="tab" aria-selected="false">Create Account</button>
         </div>
 
-        <!-- TAB 1: USERNAME + PASSWORD (LOGIN OR CREATE ACCOUNT) -->
-        <div id="panel-auth-credentials">
-          <div class="sub-toggle-row">
-            <button type="button" id="btn-cred-mode-login" class="seg-btn active">Sign In</button>
-            <button type="button" id="btn-cred-mode-register" class="seg-btn">Create Account</button>
+        <form id="form-credentials">
+          <div class="form-group">
+            <label for="auth-username">Username</label>
+            <input type="text" id="auth-username" placeholder="Enter username" required autocomplete="username">
           </div>
-
-          <form id="form-credentials">
-            <p id="cred-helper-text" class="auth-card-sub">
-              Sign in with your username and password. (Demo accounts: <code class="mono">harry</code> / <code class="mono">123</code>)
-            </p>
-            <div class="form-group">
-              <label for="auth-username">Username</label>
-              <input type="text" id="auth-username" placeholder="e.g. harry or a" required autocomplete="username">
-            </div>
-            <div class="form-group">
-              <label for="auth-password">Password <span class="label-hint">(any length accepted)</span></label>
-              <input type="password" id="auth-password" placeholder="e.g. 123" required autocomplete="current-password">
-            </div>
-            <button type="submit" id="btn-cred-submit" class="btn btn-primary btn-full">Sign In</button>
-          </form>
-        </div>
-
-        <!-- TAB 2: GOOGLE 1-CLICK SIGN-IN -->
-        <div id="panel-auth-google" class="hidden">
-          <!-- Live Supabase Google OAuth -->
-          <div id="auth-live-google" class="hidden">
-            <p class="auth-card-sub">Authenticate in one click with your Google account. New accounts get a unique ID and confirm their Master Display Name.</p>
-            <button type="button" id="btn-google-oauth" class="btn btn-google btn-full">
-              <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-                <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
-                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"/>
-                <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"/>
-                <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"/>
-              </svg>
-              <span>Continue with Google</span>
-            </button>
+          <div class="form-group">
+            <label for="auth-password">Password</label>
+            <input type="password" id="auth-password" placeholder="Enter password" required autocomplete="current-password">
           </div>
+          <button type="submit" id="btn-cred-submit" class="btn btn-primary btn-full">Sign In</button>
+        </form>
 
-          <!-- Sandbox Google 1-Click Picker -->
-          <div id="auth-sandbox-google" class="hidden">
-            <p class="auth-card-sub">Pick an existing friend's Google account to preview groups, nicknames &amp; settlements, or sign in as a brand-new Google user.</p>
-            <div id="sandbox-account-list" class="sandbox-account-list"></div>
+        <div class="auth-divider" role="separator"><span>or</span></div>
 
-            <div class="sidebar-divider"></div>
-
-            <form id="form-sandbox-new-google" class="new-google-form">
-              <label for="new-google-email" class="mini-label">Or test fresh Google onboarding (blank dashboard)</label>
-              <div class="invite-copy-row">
-                <input type="email" id="new-google-email" placeholder="new.friend@gmail.com" required>
-                <button type="submit" class="btn btn-secondary btn-sm">Google Sign-In</button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <button type="button" id="btn-google-oauth" class="btn btn-google btn-full">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
+            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"/>
+            <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"/>
+            <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"/>
+          </svg>
+          <span>Continue with Google</span>
+        </button>
 
         <p id="auth-error-msg" class="inline-error hidden" role="alert"></p>
       </div>
@@ -881,6 +847,42 @@
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary modal-close" data-close="modal-settle">Cancel</button>
           <button type="submit" id="btn-submit-settle" class="btn btn-primary">Confirm Settlement</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       MODAL 6: GOOGLE SIGN-IN FALLBACK (Used only when OAuth provider isn't connected yet)
+       ====================================================================== -->
+  <div id="modal-google-signin" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-google-signin-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:10px">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
+            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"/>
+            <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"/>
+            <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"/>
+          </svg>
+          <h2 id="modal-google-signin-title">Sign in with Google</h2>
+        </div>
+        <button type="button" class="icon-btn modal-close" data-close="modal-google-signin" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="form-google-fallback" class="modal-body">
+        <p class="panel-sub" style="margin-bottom:14px">
+          Preview mode (live Google OAuth redirects automatically once Supabase Auth is configured on Vercel). Enter your Google email to continue:
+        </p>
+        <div class="form-group">
+          <label for="google-fallback-email">Google Email</label>
+          <input type="email" id="google-fallback-email" placeholder="you@gmail.com" required autocomplete="email">
+        </div>
+        <p id="google-fallback-error" class="inline-error hidden" role="alert"></p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary modal-close" data-close="modal-google-signin">Cancel</button>
+          <button type="submit" class="btn btn-primary">Continue</button>
         </div>
       </form>
     </div>
