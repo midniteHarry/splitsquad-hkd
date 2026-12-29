@@ -2,9 +2,12 @@
    SplitSquad HKD — Client Application (Zero-Dependency ES Module)
    ============================================================================ */
 
+import { downloadStaticBackup, handleStaticApi } from './static-sandbox.js';
+
 const state = {
   authStatus: null,
   bootstrap: null,
+  staticFallback: false,
   activeView: 'overview',
   selectedGroupId: 'all', // 'all' | 'direct' | groupId
   transferMode: 'simplified', // 'simplified' | 'detailed'
@@ -62,16 +65,32 @@ function showToast(message, type = 'ok') {
 }
 
 async function apiFetch(url, options = {}) {
-  const res = await fetch(url, {
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    ...options,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+  if (state.staticFallback) {
+    return handleStaticApi(url, options);
   }
-  return data;
+  try {
+    const res = await fetch(url, {
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+      ...options,
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (url === '/api/auth/status' && (res.status === 404 || !contentType.includes('application/json'))) {
+      state.staticFallback = true;
+      return handleStaticApi(url, options);
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Request failed (${res.status})`);
+    }
+    return data;
+  } catch (err) {
+    if (url === '/api/auth/status') {
+      state.staticFallback = true;
+      return handleStaticApi(url, options);
+    }
+    throw err;
+  }
 }
 
 function getCurrencyMeta(code) {
@@ -802,7 +821,8 @@ function renderAdminView() {
   if (isAdmin) {
     $('admin-controls-body').classList.remove('hidden');
     $('non-admin-notice').classList.add('hidden');
-    const inviteUrl = `${window.location.origin}/?invite=${encodeURIComponent(settings.inviteCode || '')}`;
+    const basePath = `${window.location.origin}${window.location.pathname}`;
+    const inviteUrl = `${basePath}?invite=${encodeURIComponent(settings.inviteCode || '')}`;
     $('invite-link-input').value = inviteUrl;
     $('btn-toggle-lock').textContent = settings.registrationLocked ? 'Unlock Registration' : 'Lock Registration';
   } else {
@@ -1271,6 +1291,22 @@ function bindStaticEvents() {
       await loadApp();
     } catch (err) {
       showToast(err.message, 'error');
+    }
+  });
+
+  $('btn-export-csv').addEventListener('click', (e) => {
+    if (state.staticFallback) {
+      e.preventDefault();
+      downloadStaticBackup('csv');
+      showToast('CSV ledger backup downloaded.');
+    }
+  });
+
+  $('btn-export-json').addEventListener('click', (e) => {
+    if (state.staticFallback) {
+      e.preventDefault();
+      downloadStaticBackup('json');
+      showToast('JSON ledger backup downloaded.');
     }
   });
 
