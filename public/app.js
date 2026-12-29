@@ -229,58 +229,12 @@ function showAuthError(msg) {
   }
 }
 
-function renderAuthGate(status) {
+function renderAuthGate() {
   $('app-view').classList.add('hidden');
   $('auth-view').classList.remove('hidden');
   closeModal('modal-confirm-name');
-
-  const banner = $('auth-mode-banner');
-  if (status.mode === 'supabase') {
-    banner.textContent = 'Production Mode · Supabase PostgreSQL RLS + Google OAuth & scrypt Auth';
-    banner.className = 'mode-banner';
-    $('auth-live-google').classList.remove('hidden');
-    $('auth-sandbox-google').classList.add('hidden');
-    $('cred-helper-text').textContent =
-      state.credMode === 'login'
-        ? 'Sign in with your username and password.'
-        : 'Create any username & password (no length restriction — e.g. "a" / "123").';
-  } else {
-    banner.textContent = 'Interactive Prototype · HKD Sandbox (Test Username/PW or Google 1-Click)';
-    banner.className = 'mode-banner sandbox';
-    $('auth-live-google').classList.add('hidden');
-    $('auth-sandbox-google').classList.remove('hidden');
-
-    const listEl = $('sandbox-account-list');
-    listEl.innerHTML = (status.demoAccounts || [])
-      .map(
-        (acc) => `
-      <button type="button" class="sandbox-account-btn" data-login-uid="${escapeHtml(acc.id)}">
-        ${renderAvatarHtml(acc)}
-        <div class="sandbox-account-info">
-          <strong>${escapeHtml(acc.displayName)}</strong>
-          <span>${escapeHtml(acc.email || (acc.username ? `@${acc.username}` : acc.id))}</span>
-        </div>
-        <span class="role-chip ${acc.role === 'admin' ? 'admin' : ''}">${acc.role === 'admin' ? 'Admin' : 'Friend'}</span>
-      </button>
-    `
-      )
-      .join('');
-
-    listEl.querySelectorAll('[data-login-uid]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        showAuthError('');
-        try {
-          await apiFetch('/api/auth/sandbox-login', {
-            method: 'POST',
-            body: JSON.stringify({ userId: btn.dataset.loginUid }),
-          });
-          await loadApp();
-        } catch (err) {
-          showAuthError(err.message);
-        }
-      });
-    });
-  }
+  closeModal('modal-google-signin');
+  showAuthError('');
 }
 
 async function loadApp() {
@@ -1548,31 +1502,13 @@ function closeMobileSidebar() {
 }
 
 function bindStaticEvents() {
-  // Auth Gate Tabs: Username/PW vs Google 1-Click
-  $('tab-auth-credentials').addEventListener('click', () => {
-    $('tab-auth-credentials').classList.add('active');
-    $('tab-auth-google').classList.remove('active');
-    $('panel-auth-credentials').classList.remove('hidden');
-    $('panel-auth-google').classList.add('hidden');
-    showAuthError('');
-  });
-  $('tab-auth-google').addEventListener('click', () => {
-    $('tab-auth-google').classList.add('active');
-    $('tab-auth-credentials').classList.remove('active');
-    $('panel-auth-google').classList.remove('hidden');
-    $('panel-auth-credentials').classList.add('hidden');
-    showAuthError('');
-  });
-
+  // Sign In vs Create Account toggle
   $('btn-cred-mode-login').addEventListener('click', () => {
     state.credMode = 'login';
     $('btn-cred-mode-login').classList.add('active');
     $('btn-cred-mode-register').classList.remove('active');
     $('btn-cred-submit').textContent = 'Sign In';
-    $('cred-helper-text').innerHTML =
-      state.authStatus?.mode === 'sandbox'
-        ? 'Sign in with your username and password. (Demo accounts: <code class="mono">harry</code> / <code class="mono">123</code>)'
-        : 'Sign in with your username and password.';
+    $('auth-password').setAttribute('autocomplete', 'current-password');
     showAuthError('');
   });
 
@@ -1581,12 +1517,11 @@ function bindStaticEvents() {
     $('btn-cred-mode-register').classList.add('active');
     $('btn-cred-mode-login').classList.remove('active');
     $('btn-cred-submit').textContent = 'Create Account';
-    $('cred-helper-text').textContent =
-      'Pick any username & password (no length restriction — e.g. "a" / "123"). You will confirm your Master Display Name next.';
+    $('auth-password').setAttribute('autocomplete', 'new-password');
     showAuthError('');
   });
 
-  // Username & Password Login / Registration submit
+  // Username & Password Login / Create Account submit
   $('form-credentials').addEventListener('submit', async (e) => {
     e.preventDefault();
     showAuthError('');
@@ -1606,29 +1541,37 @@ function bindStaticEvents() {
     }
   });
 
-  // Sandbox fresh Google onboarding form
-  $('form-sandbox-new-google').addEventListener('submit', async (e) => {
-    e.preventDefault();
+  // Continue with Google — calls real Google OAuth API when Supabase Auth is connected,
+  // or opens clean Google email prompt modal in static/sandbox preview (never exposing any user list)
+  $('btn-google-oauth').addEventListener('click', () => {
     showAuthError('');
-    const email = $('new-google-email').value.trim();
+    if (state.authStatus?.supabaseUrl) {
+      const redirectTo = `${window.location.origin}${window.location.pathname}`;
+      window.location.href = `${state.authStatus.supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}`;
+      return;
+    }
+    $('google-fallback-email').value = '';
+    $('google-fallback-error').classList.add('hidden');
+    openModal('modal-google-signin');
+    $('google-fallback-email').focus();
+  });
+
+  $('form-google-fallback').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('google-fallback-error').classList.add('hidden');
+    const email = $('google-fallback-email').value.trim();
     const rawName = email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
     try {
       await apiFetch('/api/auth/sandbox-login', {
         method: 'POST',
         body: JSON.stringify({ email, displayName: rawName }),
       });
-      $('new-google-email').value = '';
+      closeModal('modal-google-signin');
       await loadApp();
     } catch (err) {
-      showAuthError(err.message);
+      $('google-fallback-error').textContent = err.message;
+      $('google-fallback-error').classList.remove('hidden');
     }
-  });
-
-  // Live Supabase Google OAuth 1-Click
-  $('btn-google-oauth').addEventListener('click', () => {
-    if (!state.authStatus?.supabaseUrl) return;
-    const redirectTo = `${window.location.origin}${window.location.pathname}`;
-    window.location.href = `${state.authStatus.supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}`;
   });
 
   // 1-Step Master Display Name Confirmation Modal

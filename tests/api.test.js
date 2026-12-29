@@ -32,6 +32,11 @@ async function reqJson(baseUrl, path, { method = 'GET', cookie = '', body } = {}
 test('v2 end-to-end: short username/pw ("a"/"123"), onboarding, group isolation, unique nicknames, 1-on-1 friend, dual settlements & undo, admin-only controls', async () => {
   const srv = await startTestServer();
   try {
+    // 0. Public auth status must NEVER leak a list of registered users
+    const pubStatus = await reqJson(srv.baseUrl, '/api/auth/status');
+    assert.equal(pubStatus.status, 200);
+    assert.equal(pubStatus.json.demoAccounts, undefined, 'Unauthenticated status must never expose any user list');
+
     // 1. Register with ultra-short username "a" & password "123" (no length restriction!)
     const reg = await reqJson(srv.baseUrl, '/api/auth/register', {
       method: 'POST',
