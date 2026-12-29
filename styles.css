@@ -2354,3 +2354,176 @@ button, input, select {
   height: 1px;
   background: var(--border);
 }
+
+/* ----------------------------------------------------------------------------
+   v3 Splitwise Design Language Upgrades
+   ---------------------------------------------------------------------------- */
+.ledger-date-badge {
+  width: 40px;
+  min-width: 40px;
+  padding: 5px 4px;
+  border-radius: 9px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+  text-align: center;
+  line-height: 1.08;
+  flex-shrink: 0;
+}
+
+.ledger-date-badge .date-mon {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+
+.ledger-date-badge .date-day {
+  display: block;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink-primary);
+  margin-top: 1px;
+}
+
+.ledger-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.split-settle-btn {
+  border: 1px solid hsl(156, 48%, 74%);
+  background: var(--emerald-soft);
+  color: var(--emerald-ink);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  cursor: pointer;
+  margin-left: 5px;
+  transition: background var(--transition), color var(--transition);
+}
+
+.split-settle-btn:hover {
+  background: var(--emerald);
+  color: #fff;
+}
+
+.split-quick-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mini-pill-btn {
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition), border-color var(--transition);
+}
+
+.mini-pill-btn:hover {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+
+.mini-pill-btn.active {
+  background: var(--emerald-soft);
+  color: var(--emerald-ink);
+  border-color: hsl(156, 44%, 72%);
+}
+
+.stl-filter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.stl-filter-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.stl-bulk-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Mobile Bottom Navigation Bar (Splitwise Mobile Ergonomics) */
+.mobile-bottom-nav {
+  display: none;
+}
+
+@media (max-width: 820px) {
+  .content-area {
+    padding-bottom: 92px;
+  }
+
+  .mobile-bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 35;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    align-items: center;
+    background: hsla(0, 0%, 100%, 0.96);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid var(--border);
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+    box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.06);
+  }
+
+  .mob-nav-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    border: none;
+    background: transparent;
+    color: var(--ink-muted);
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 5px 2px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+
+  .mob-nav-btn.active {
+    color: var(--emerald-ink);
+  }
+
+  .mob-nav-add {
+    background: var(--emerald);
+    color: #fff;
+    border-radius: 999px;
+    padding: 8px 10px;
+    margin: 0 4px;
+    box-shadow: 0 4px 12px rgba(15, 92, 67, 0.25);
+  }
+
+  .mob-nav-add:disabled {
+    opacity: 0.45;
+  }
+
+  .ledger-splits-detail {
+    margin-left: 0;
+  }
+}
+

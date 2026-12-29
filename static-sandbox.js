@@ -1,11 +1,11 @@
 /* ============================================================================
-   SplitSquad HKD v2 — Browser Static Preview Adapter (GitHub Pages Fallback)
-   Implements 100% of the v2 API contract in browser localStorage when hosted
-   on static GitHub Pages (no /api/* server). On Vercel/Node, /api/* runs live.
+   SplitSquad HKD v3 — Client-Side Local Persistence Engine (GitHub Pages)
+   Implements 100% of the v3 API contract in browser localStorage when served
+   from static hosting without /api/* serverless functions.
    ============================================================================ */
 
-const STORAGE_KEY = 'splitsquad_hkd_static_v2';
-const SESSION_KEY = 'splitsquad_hkd_static_uid_v2';
+const STORAGE_KEY = 'splitsquad_hkd_v3';
+const SESSION_KEY = 'splitsquad_hkd_uid_v3';
 
 const SUPPORTED_CURRENCIES = [
   { code: 'HKD', name: 'Hong Kong Dollar', symbol: 'HK$', decimals: 2, flag: 'HK' },
@@ -190,12 +190,12 @@ function createSeed() {
   const dateAgo = (n) => daysAgo(n).slice(0, 10);
 
   const users = [
-    { id: 'usr_harry', username: 'harry', passwordPlain: '123', email: 'harry.lam@gmail.com', displayName: 'Harry Lam', needsDisplayNameConfirm: false, avatarInitials: 'HL', avatarColor: '#0F5C43', avatarUrl: null, role: 'admin', preferredCurrency: 'HKD', isActive: true, loginCount: 28, lastLoginAt: daysAgo(0), createdAt: daysAgo(45) },
-    { id: 'usr_chloe', username: 'chloe', passwordPlain: '123', email: 'chloe.wong@gmail.com', displayName: 'Chloe Wong', needsDisplayNameConfirm: false, avatarInitials: 'CW', avatarColor: '#2B5B84', avatarUrl: null, role: 'member', preferredCurrency: 'HKD', isActive: true, loginCount: 19, lastLoginAt: daysAgo(1), createdAt: daysAgo(44) },
-    { id: 'usr_marcus', username: 'marcus', passwordPlain: '123', email: 'marcus.chan@gmail.com', displayName: 'Marcus Chan', needsDisplayNameConfirm: false, avatarInitials: 'MC', avatarColor: '#8B4A2B', avatarUrl: null, role: 'member', preferredCurrency: 'HKD', isActive: true, loginCount: 15, lastLoginAt: daysAgo(1), createdAt: daysAgo(43) },
-    { id: 'usr_vivian', username: 'vivian', passwordPlain: '123', email: 'vivian.ng@gmail.com', displayName: 'Vivian Ng', needsDisplayNameConfirm: false, avatarInitials: 'VN', avatarColor: '#5B4B8A', avatarUrl: null, role: 'member', preferredCurrency: 'HKD', isActive: true, loginCount: 12, lastLoginAt: daysAgo(2), createdAt: daysAgo(40) },
-    { id: 'usr_kelvin', username: 'kelvin', passwordPlain: '123', email: 'kelvin.lau@gmail.com', displayName: 'Kelvin Lau', needsDisplayNameConfirm: false, avatarInitials: 'KL', avatarColor: '#9C6B1E', avatarUrl: null, role: 'member', preferredCurrency: 'HKD', isActive: true, loginCount: 9, lastLoginAt: daysAgo(3), createdAt: daysAgo(38) },
-    { id: 'usr_tiffany', username: 'tiffany', passwordPlain: '123', email: 'tiffany.ho@gmail.com', displayName: 'Tiffany Ho', needsDisplayNameConfirm: false, avatarInitials: 'TH', avatarColor: '#7D3C56', avatarUrl: null, role: 'member', preferredCurrency: 'HKD', isActive: true, loginCount: 11, lastLoginAt: daysAgo(2), createdAt: daysAgo(35) },
+    { id: 'usr_harry', username: 'harry', passwordPlain: '123', googleSub: 'google-oauth2|100001', email: 'harry.lam@gmail.com', displayName: 'Harry Lam', needsDisplayNameConfirm: false, avatarInitials: 'HL', avatarColor: '#0F5C43', avatarUrl: null, role: 'admin', preferredCurrency: 'HKD', isActive: true, loginCount: 28, lastLoginAt: daysAgo(0), createdAt: daysAgo(45) },
+    { id: 'usr_chloe', username: 'chloe', passwordPlain: '123', googleSub: 'google-oauth2|100002', email: 'chloe.wong@gmail.com', displayName: 'Chloe Wong', needsDisplayNameConfirm: false, avatarInitials: 'CW', avatarColor: '#2B5B84', avatarUrl: null, role: 'member', preferredCurrency: 'HKD', isActive: true, loginCount: 19, lastLoginAt: daysAgo(1), createdAt: daysAgo(44) },
+    { id: 'usr_marcus', username: 'marcus', passwordPlain: '123', googleSub: 'google-oauth2|100003', email: 'marcus.chan@gmail.com', displayName: 'Marcus Chan', needsDisplayNameConfirm: false, avatarInitials: 'MC', avatarColor: '#8B4A2B', avatarUrl: null, role: 'member', preferredCurrency: 'HKD', isActive: true, loginCount: 15, lastLoginAt: daysAgo(1), createdAt: daysAgo(43) },
+    { id: 'usr_vivian', username: 'vivian', passwordPlain: '123', googleSub: 'google-oauth2|100004', email: 'vivian.ng@gmail.com', displayName: 'Vivian Ng', needsDisplayNameConfirm: false, avatarInitials: 'VN', avatarColor: '#5B4B8A', avatarUrl: null, role: 'member', preferredCurrency: 'HKD', isActive: true, loginCount: 12, lastLoginAt: daysAgo(2), createdAt: daysAgo(40) },
+    { id: 'usr_kelvin', username: 'kelvin', passwordPlain: '123', googleSub: 'google-oauth2|100005', email: 'kelvin.lau@gmail.com', displayName: 'Kelvin Lau', needsDisplayNameConfirm: false, avatarInitials: 'KL', avatarColor: '#9C6B1E', avatarUrl: null, role: 'member', preferredCurrency: 'HKD', isActive: true, loginCount: 9, lastLoginAt: daysAgo(3), createdAt: daysAgo(38) },
+    { id: 'usr_newuser', username: 'newuser', passwordPlain: '123', googleSub: null, email: 'newuser@gmail.com', displayName: 'New Friend', needsDisplayNameConfirm: true, avatarInitials: 'NF', avatarColor: '#1F6E7A', avatarUrl: null, role: 'member', preferredCurrency: 'HKD', isActive: true, loginCount: 1, lastLoginAt: daysAgo(0), createdAt: daysAgo(0) },
   ];
 
   const groups = [
@@ -216,7 +216,6 @@ function createSeed() {
         { userId: 'usr_marcus', preferredName: 'Marcus', joinedAt: daysAgo(24) },
         { userId: 'usr_vivian', preferredName: 'Vivian', joinedAt: daysAgo(24) },
         { userId: 'usr_kelvin', preferredName: 'Kel', joinedAt: daysAgo(24) },
-        { userId: 'usr_tiffany', preferredName: 'Tiff', joinedAt: daysAgo(23) },
       ],
     },
     {
@@ -225,7 +224,6 @@ function createSeed() {
         { userId: 'usr_harry', preferredName: 'H', joinedAt: daysAgo(15) },
         { userId: 'usr_marcus', preferredName: 'Captain M', joinedAt: daysAgo(15) },
         { userId: 'usr_kelvin', preferredName: 'Kelvin', joinedAt: daysAgo(14) },
-        { userId: 'usr_tiffany', preferredName: 'Tiffany', joinedAt: daysAgo(14) },
       ],
     },
   ];
@@ -244,9 +242,9 @@ function createSeed() {
     mkExp({ id: 'exp_1', groupId: 'grp_tokyo', description: 'Shinjuku Airbnb (4 nights)', category: 'stay', paidBy: 'usr_harry', amountCents: 112000, currency: 'USD', splitType: 'equal', participants: [{ userId: 'usr_harry' }, { userId: 'usr_chloe' }, { userId: 'usr_marcus' }, { userId: 'usr_vivian' }], expenseDate: dateAgo(12), note: 'Booked on Airbnb with free cancellation, paid on Citi Visa', createdBy: 'usr_harry', createdAt: daysAgo(12) }),
     mkExp({ id: 'exp_2', groupId: 'grp_tokyo', description: 'Yakiniku Jumbo Hanare Dinner', category: 'dining', paidBy: 'usr_chloe', amountCents: 5240000, currency: 'JPY', splitType: 'equal', participants: [{ userId: 'usr_harry' }, { userId: 'usr_chloe' }, { userId: 'usr_marcus' }, { userId: 'usr_vivian' }], expenseDate: dateAgo(9), note: 'A5 wagyu course + sake flight', createdBy: 'usr_chloe', createdAt: daysAgo(9) }),
     mkExp({ id: 'exp_3', groupId: 'grp_tokyo', description: 'Narita Express & Suica Top-ups', category: 'transport', paidBy: 'usr_marcus', amountCents: 2480000, currency: 'JPY', splitType: 'equal', participants: [{ userId: 'usr_harry' }, { userId: 'usr_chloe' }, { userId: 'usr_marcus' }, { userId: 'usr_vivian' }], expenseDate: dateAgo(8), note: "Round-trip N'EX tickets for 4", createdBy: 'usr_marcus', createdAt: daysAgo(8) }),
-    mkExp({ id: 'exp_4', groupId: 'grp_hk_eats', description: 'Causeway Bay Beef Hotpot Night', category: 'dining', paidBy: 'usr_harry', amountCents: 268800, currency: 'HKD', splitType: 'shares', participants: [{ userId: 'usr_harry', shares: 1 }, { userId: 'usr_chloe', shares: 1 }, { userId: 'usr_marcus', shares: 1.5 }, { userId: 'usr_vivian', shares: 1 }, { userId: 'usr_kelvin', shares: 1.5 }, { userId: 'usr_tiffany', shares: 1 }], expenseDate: dateAgo(5), note: 'Marcus & Kelvin ordered extra beef + Sapporo pitchers', createdBy: 'usr_harry', createdAt: daysAgo(5) }),
-    mkExp({ id: 'exp_5', groupId: 'grp_saikung', description: 'Sai Kung Cruiser Deposit & Catering', category: '', paidBy: 'usr_kelvin', amountCents: 480000, currency: 'HKD', splitType: 'equal', participants: [{ userId: 'usr_harry' }, { userId: 'usr_marcus' }, { userId: 'usr_kelvin' }, { userId: 'usr_tiffany' }], expenseDate: dateAgo(3), note: 'Paid 50% charter deposit via FPS to captain', createdBy: 'usr_kelvin', createdAt: daysAgo(3) }),
-    mkExp({ id: 'exp_6', groupId: 'grp_hk_eats', description: 'Taipei Pineapple Cakes & Oolong Souvenirs', category: '', paidBy: 'usr_tiffany', amountCents: 384000, currency: 'TWD', splitType: 'exact', participants: [{ userId: 'usr_harry', amountCents: 128000 }, { userId: 'usr_chloe', amountCents: 128000 }, { userId: 'usr_tiffany', amountCents: 128000 }], expenseDate: dateAgo(2), note: '3 boxes from SunnyHills', createdBy: 'usr_tiffany', createdAt: daysAgo(2) }),
+    mkExp({ id: 'exp_4', groupId: 'grp_hk_eats', description: 'Causeway Bay Beef Hotpot Night', category: 'dining', paidBy: 'usr_harry', amountCents: 268800, currency: 'HKD', splitType: 'shares', participants: [{ userId: 'usr_harry', shares: 1 }, { userId: 'usr_chloe', shares: 1 }, { userId: 'usr_marcus', shares: 1.5 }, { userId: 'usr_vivian', shares: 1 }, { userId: 'usr_kelvin', shares: 1.5 }], expenseDate: dateAgo(5), note: 'Marcus & Kelvin ordered extra beef + Sapporo pitchers', createdBy: 'usr_harry', createdAt: daysAgo(5) }),
+    mkExp({ id: 'exp_5', groupId: 'grp_saikung', description: 'Sai Kung Cruiser Deposit & Catering', category: '', paidBy: 'usr_kelvin', amountCents: 450000, currency: 'HKD', splitType: 'equal', participants: [{ userId: 'usr_harry' }, { userId: 'usr_marcus' }, { userId: 'usr_kelvin' }], expenseDate: dateAgo(3), note: 'Paid 50% charter deposit via FPS to captain', createdBy: 'usr_kelvin', createdAt: daysAgo(3) }),
+    mkExp({ id: 'exp_6', groupId: 'grp_hk_eats', description: 'Taipei Pineapple Cakes & Oolong Souvenirs', category: '', paidBy: 'usr_chloe', amountCents: 384000, currency: 'TWD', splitType: 'exact', participants: [{ userId: 'usr_harry', amountCents: 128000 }, { userId: 'usr_chloe', amountCents: 128000 }, { userId: 'usr_vivian', amountCents: 128000 }], expenseDate: dateAgo(2), note: '3 boxes from SunnyHills', createdBy: 'usr_chloe', createdAt: daysAgo(2) }),
     mkExp({ id: 'exp_7', groupId: null, description: 'Badminton Court Booking (Kowloon Park)', category: '', paidBy: 'usr_vivian', amountCents: 23600, currency: 'HKD', splitType: 'equal', participants: [{ userId: 'usr_harry' }, { userId: 'usr_vivian' }], expenseDate: dateAgo(1), note: '2 hours Saturday evening + shuttlecocks', createdBy: 'usr_vivian', createdAt: daysAgo(1) }),
   ];
 
@@ -263,18 +261,19 @@ function createSeed() {
     settlements: [
       {
         id: 'stl_1', groupId: 'grp_hk_eats', fromUserId: 'usr_marcus', toUserId: 'usr_harry',
-        amountCents: marcusHotpot ? marcusHotpot.owedHkdCents : 57600, currency: 'HKD', fxRateToHkd: 1,
-        amountHkdCents: marcusHotpot ? marcusHotpot.owedHkdCents : 57600, settlementMode: 'selected',
+        amountCents: marcusHotpot ? marcusHotpot.owedHkdCents : 67200, currency: 'HKD', fxRateToHkd: 1,
+        amountHkdCents: marcusHotpot ? marcusHotpot.owedHkdCents : 67200, settlementMode: 'selected',
         settledSplitIds: marcusHotpot ? [marcusHotpot.id] : [], paymentMethod: 'FPS', note: 'Settled Hotpot night via FPS',
         settledAt: daysAgo(2), createdBy: 'usr_marcus',
       },
     ],
-    exchangeRates: { baseCurrency: 'HKD', rates: { ...FALLBACK_RATES }, source: 'Weekly HKD Mid-Market FX (Live Preview)', fetchedAt: daysAgo(1), nextRefreshAt: getNextMondayIso() },
+    exchangeRates: { baseCurrency: 'HKD', rates: { ...FALLBACK_RATES }, source: 'Weekly HKD Mid-Market FX (Scheduled Monday 00:00 UTC)', fetchedAt: daysAgo(1), nextRefreshAt: getNextMondayIso() },
     settings: { defaultCurrency: 'HKD', registrationLocked: false, updatedAt: daysAgo(1) },
     auditLogs: [
       { id: 'aud_1', actorId: 'usr_harry', action: 'expense.created', entityType: 'expense', entityId: 'exp_1', summary: 'Harry Lam added "Shinjuku Airbnb (4 nights)" (US$1,120.00 -> HK$8,715.95)', createdAt: daysAgo(12) },
-      { id: 'aud_2', actorId: 'usr_marcus', action: 'settlement.selected', entityType: 'settlement', entityId: 'stl_1', summary: 'Marcus Chan settled 1 selected transaction with Harry Lam via FPS', createdAt: daysAgo(2) },
-      { id: 'aud_3', actorId: 'usr_harry', action: 'fx.refreshed', entityType: 'exchange_rates', entityId: '1', summary: 'Weekly HKD FX table refreshed (12 currencies)', createdAt: daysAgo(1) },
+      { id: 'aud_2', actorId: 'usr_kelvin', action: 'expense.created', entityType: 'expense', entityId: 'exp_5', summary: 'Kelvin Lau added "Sai Kung Cruiser Deposit & Catering" (HK$4,500.00)', createdAt: daysAgo(3) },
+      { id: 'aud_3', actorId: 'usr_marcus', action: 'settlement.selected', entityType: 'settlement', entityId: 'stl_1', summary: 'Marcus Chan settled 1 selected transaction with Harry Lam via FPS', createdAt: daysAgo(2) },
+      { id: 'aud_4', actorId: 'usr_harry', action: 'fx.refreshed', entityType: 'exchange_rates', entityId: '1', summary: 'Weekly HKD FX table refreshed (12 currencies)', createdAt: daysAgo(1) },
     ],
   };
 }
@@ -367,7 +366,7 @@ export function downloadStaticBackup(format = 'csv') {
   const blob = new Blob([content], { type: `${mime};charset=utf-8` });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `splitsquad-hkd-v2-${new Date().toISOString().slice(0, 10)}.${ext}`;
+  a.download = `splitsquad-hkd-v3-${new Date().toISOString().slice(0, 10)}.${ext}`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1500);
 }
@@ -385,6 +384,7 @@ export async function handleStaticApi(url, options = {}) {
       mode: 'sandbox',
       defaultCurrency: 'HKD',
       registrationLocked: db.settings.registrationLocked,
+      googleClientId: (typeof window !== 'undefined' && window.SPLITSQUAD_CONFIG?.googleClientId) || null,
       authenticated: Boolean(currentUser),
       currentUser: currentUser ? sanitizeSelf(currentUser) : null,
       currencies: SUPPORTED_CURRENCIES,
@@ -402,7 +402,7 @@ export async function handleStaticApi(url, options = {}) {
     }
     const nowIso = new Date().toISOString();
     const newUser = {
-      id: randId('usr'), username: cleanUser, passwordPlain: rawPw, email: null,
+      id: randId('usr'), username: cleanUser, passwordPlain: rawPw, googleSub: null, email: null,
       displayName: cleanUser, needsDisplayNameConfirm: true, avatarInitials: initials(cleanUser),
       avatarColor: PALETTE[db.users.length % PALETTE.length], avatarUrl: null,
       role: db.users.length === 0 ? 'admin' : 'member', preferredCurrency: 'HKD',
@@ -428,7 +428,7 @@ export async function handleStaticApi(url, options = {}) {
     return { authenticated: true, user: sanitizeSelf(u) };
   }
 
-  if (method === 'POST' && pathname === '/api/auth/sandbox-login') {
+  if (method === 'POST' && (pathname === '/api/auth/sandbox-login' || pathname === '/api/auth/google-token')) {
     if (body.userId) {
       const u = db.users.find((x) => x.id === body.userId && x.isActive);
       if (!u) throw new Error('Account not found or disabled.');
@@ -440,12 +440,19 @@ export async function handleStaticApi(url, options = {}) {
       return { authenticated: true, user: sanitizeSelf(u) };
     }
     const cleanEmail = String(body.email || '').trim().toLowerCase();
-    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) throw new Error('Valid Gmail address required.');
-    const existing = db.users.find((u) => u.email && u.email.toLowerCase() === cleanEmail);
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) throw new Error('Valid Google email address required.');
+    const existing = db.users.find(
+      (u) =>
+        (body.googleSub && u.googleSub && u.googleSub === body.googleSub) ||
+        (u.email && u.email.toLowerCase() === cleanEmail)
+    );
     if (existing) {
       if (!existing.isActive) throw new Error('Account deactivated by admin.');
+      if (body.googleSub && !existing.googleSub) existing.googleSub = body.googleSub;
+      if (body.avatarUrl && !existing.avatarUrl) existing.avatarUrl = body.avatarUrl;
       existing.loginCount += 1;
       existing.lastLoginAt = new Date().toISOString();
+      addAudit(db, existing.id, 'auth.login', 'profile', existing.id, `${existing.displayName} signed in with Google`);
       saveDb(db);
       localStorage.setItem(SESSION_KEY, existing.id);
       return { authenticated: true, user: sanitizeSelf(existing) };
@@ -454,9 +461,11 @@ export async function handleStaticApi(url, options = {}) {
     const nowIso = new Date().toISOString();
     const name = String(body.displayName || cleanEmail.split('@')[0]).trim().slice(0, 60);
     const newUser = {
-      id: randId('usr'), username: null, passwordPlain: null, email: cleanEmail,
+      id: randId('usr'), username: null, passwordPlain: null,
+      googleSub: body.googleSub || `google-oauth2|${Math.random().toString(36).slice(2, 10)}`,
+      email: cleanEmail,
       displayName: name, needsDisplayNameConfirm: true, avatarInitials: initials(name),
-      avatarColor: PALETTE[db.users.length % PALETTE.length], avatarUrl: null,
+      avatarColor: PALETTE[db.users.length % PALETTE.length], avatarUrl: body.avatarUrl || null,
       role: db.users.length === 0 ? 'admin' : 'member', preferredCurrency: 'HKD',
       isActive: true, loginCount: 1, lastLoginAt: nowIso, createdAt: nowIso,
     };
@@ -628,10 +637,51 @@ export async function handleStaticApi(url, options = {}) {
     return { expense: exp };
   }
 
-  const delExpMatch = pathname.match(/^\/api\/expenses\/([^/]+)$/);
-  if (method === 'DELETE' && delExpMatch) {
-    const exp = db.expenses.find((e) => e.id === delExpMatch[1] && !e.deletedAt);
+  const expByIdMatch = pathname.match(/^\/api\/expenses\/([^/]+)$/);
+  if (method === 'PATCH' && expByIdMatch) {
+    const exp = db.expenses.find((e) => e.id === expByIdMatch[1] && !e.deletedAt);
     if (!exp) throw new Error('Expense not found.');
+    if (exp.createdBy !== currentUser.id && exp.paidBy !== currentUser.id && currentUser.role !== 'admin') {
+      throw new Error('Only the creator, payer, or admin can edit an expense.');
+    }
+    if (exp.splits.some((s) => s.settledBySettlementId)) {
+      throw new Error('This expense has settled splits. Undo the linked settlement first before editing.');
+    }
+    const cleanDesc = String(body.description || '').trim();
+    if (!cleanDesc || cleanDesc.length > 140) throw new Error('Description must be between 1 and 140 characters.');
+    const currency = String(body.currency || exp.currency || 'HKD').toUpperCase();
+    const fxRateToHkd = currency === exp.currency ? exp.fxRateToHkd : getRateToHkd(currency, db.exchangeRates.rates);
+    const calc = computeSplits({
+      amountCents: Math.round(Number(body.amountCents)),
+      fxRateToHkd,
+      splitType: body.splitType || 'equal',
+      participants: body.participants,
+    });
+    exp.groupId = body.expenseType === 'friend' ? null : body.groupId || null;
+    exp.description = cleanDesc;
+    exp.category = String(body.category || '').trim();
+    exp.paidBy = body.paidBy || exp.paidBy;
+    exp.currency = currency;
+    exp.amountCents = calc.amountCents;
+    exp.amountHkdCents = calc.amountHkdCents;
+    exp.fxRateToHkd = calc.fxRateToHkd;
+    exp.splitType = calc.splitType;
+    exp.splits = calc.splits;
+    exp.expenseDate = String(body.expenseDate || exp.expenseDate).slice(0, 10);
+    exp.note = String(body.note || '').trim();
+    exp.noteEncrypted = Boolean(exp.note);
+    exp.updatedAt = new Date().toISOString();
+    addAudit(db, currentUser.id, 'expense.updated', 'expense', exp.id, `${currentUser.displayName} updated "${exp.description}" (${currency} ${(exp.amountCents / 100).toFixed(2)})`);
+    saveDb(db);
+    return { expense: exp };
+  }
+
+  if (method === 'DELETE' && expByIdMatch) {
+    const exp = db.expenses.find((e) => e.id === expByIdMatch[1] && !e.deletedAt);
+    if (!exp) throw new Error('Expense not found.');
+    if (exp.createdBy !== currentUser.id && exp.paidBy !== currentUser.id && currentUser.role !== 'admin') {
+      throw new Error('Only the creator, payer, or admin can delete an expense.');
+    }
     if (exp.splits.some((s) => s.settledBySettlementId)) throw new Error('Undo the linked settlement first before deleting.');
     exp.deletedAt = new Date().toISOString();
     addAudit(db, currentUser.id, 'expense.deleted', 'expense', exp.id, `${currentUser.displayName} deleted "${exp.description}"`);
