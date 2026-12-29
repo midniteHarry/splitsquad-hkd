@@ -6,11 +6,11 @@
   <meta name="robots" content="noindex, nofollow, noarchive">
   <meta name="description" content="SplitSquad HKD — Private friends-only expense splitting ledger with Google Sign-In, AES-256-GCM encryption, and weekly HKD FX updates.">
   <title>SplitSquad HKD — Private Friends Expense Ledger</title>
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
@@ -425,8 +425,8 @@
                   <p class="panel-sub">Export full HKD history anytime (formula-injection safe CSV or JSON)</p>
                 </div>
                 <div class="backup-actions">
-                  <a href="/api/admin/export?format=csv" class="btn btn-secondary" download>Export CSV</a>
-                  <a href="/api/admin/export?format=json" class="btn btn-secondary" download>Export JSON</a>
+                  <a id="btn-export-csv" href="/api/admin/export?format=csv" class="btn btn-secondary" download>Export CSV</a>
+                  <a id="btn-export-json" href="/api/admin/export?format=json" class="btn btn-secondary" download>Export JSON</a>
                 </div>
               </div>
             </article>
@@ -656,6 +656,6 @@
     </div>
   </div>
 
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>
