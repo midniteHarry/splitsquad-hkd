@@ -14,8 +14,8 @@
       "destination": "/api/cron/refresh-fx"
     },
     {
-      "source": "/api/(.*)",
-      "destination": "/api/[...route]"
+      "source": "/api/:path*",
+      "destination": "/api/index?__path=:path*"
     },
     {
       "source": "/((?!api/|styles\\.css|app\\.js|static-sandbox\\.js|config\\.js|robots\\.txt|favicon\\.svg).*)",
