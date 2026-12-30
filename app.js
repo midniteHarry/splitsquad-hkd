@@ -260,7 +260,6 @@ function renderAuthGate() {
   $('app-view').classList.add('hidden');
   $('auth-view').classList.remove('hidden');
   closeModal('modal-confirm-name');
-  closeModal('modal-google-signin');
   showAuthError('');
 }
 
@@ -1740,8 +1739,9 @@ function bindStaticEvents() {
     }
   });
 
-  // Continue with Google — 1) Supabase Google OAuth, 2) Direct Google Identity Services OAuth popup,
-  // 3) Clean Google email login modal (never exposing any list of existing users)
+  // Continue with Google — strictly invokes real Google OAuth:
+  // 1) Supabase Google OAuth redirect (when SUPABASE_URL is configured on Vercel), OR
+  // 2) Official Google Identity Services (GIS) OAuth 2.0 popup with verified token exchange.
   $('btn-google-oauth').addEventListener('click', async () => {
     showAuthError('');
     if (state.authStatus?.supabaseUrl) {
@@ -1752,78 +1752,74 @@ function bindStaticEvents() {
 
     const googleClientId =
       state.authStatus?.googleClientId || window.SPLITSQUAD_CONFIG?.googleClientId || '';
-    if (googleClientId) {
-      const btn = $('btn-google-oauth');
-      btn.disabled = true;
-      try {
-        await loadGoogleGsiScript();
-        const tokenClient = window.google.accounts.oauth2.initTokenClient({
-          client_id: googleClientId,
-          scope: 'openid email profile',
-          callback: async (tokenResp) => {
-            btn.disabled = false;
-            if (tokenResp?.error || !tokenResp?.access_token) {
-              showAuthError(tokenResp?.error_description || 'Google sign-in was canceled.');
-              return;
-            }
-            try {
-              if (state.staticFallback) {
-                const infoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-                  headers: { Authorization: `Bearer ${tokenResp.access_token}` },
-                });
-                if (!infoRes.ok) throw new Error('Unable to read Google profile.');
-                const info = await infoRes.json();
-                await apiFetch('/api/auth/google-token', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    email: info.email,
-                    displayName: info.name || info.email?.split('@')[0],
-                    googleSub: info.sub,
-                    avatarUrl: info.picture || null,
-                  }),
-                });
-              } else {
-                await apiFetch('/api/auth/google-token', {
-                  method: 'POST',
-                  body: JSON.stringify({ accessToken: tokenResp.access_token }),
-                });
-              }
-              await loadApp();
-            } catch (err) {
-              showAuthError(err.message);
-            }
-          },
-        });
-        tokenClient.requestAccessToken({ prompt: 'select_account' });
-        return;
-      } catch (err) {
-        btn.disabled = false;
-        showAuthError(err.message || 'Could not launch Google Sign-In.');
-        return;
-      }
+    if (!googleClientId) {
+      showAuthError('Google Sign-In is not configured for this deployment.');
+      return;
     }
 
-    $('google-fallback-email').value = '';
-    $('google-fallback-error').classList.add('hidden');
-    openModal('modal-google-signin');
-    $('google-fallback-email').focus();
-  });
+    const btn = $('btn-google-oauth');
+    btn.disabled = true;
 
-  $('form-google-fallback').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    $('google-fallback-error').classList.add('hidden');
-    const email = $('google-fallback-email').value.trim();
-    const rawName = email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-    try {
-      await apiFetch('/api/auth/sandbox-login', {
-        method: 'POST',
-        body: JSON.stringify({ email, displayName: rawName }),
+    const launchPopup = () => {
+      const tokenClient = window.google.accounts.oauth2.initTokenClient({
+        client_id: googleClientId,
+        scope: 'openid email profile',
+        error_callback: (err) => {
+          btn.disabled = false;
+          if (err?.type === 'popup_failed_to_open') {
+            showAuthError('Browser blocked the Google Sign-In popup. Please allow popups for this site and try again.');
+          } else if (err?.type !== 'popup_closed') {
+            showAuthError(err?.message || 'Google Sign-In could not be completed.');
+          }
+        },
+        callback: async (tokenResp) => {
+          btn.disabled = false;
+          if (tokenResp?.error || !tokenResp?.access_token) {
+            showAuthError(tokenResp?.error_description || 'Google sign-in was canceled.');
+            return;
+          }
+          try {
+            if (state.staticFallback) {
+              const infoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+                headers: { Authorization: `Bearer ${tokenResp.access_token}` },
+              });
+              if (!infoRes.ok) throw new Error('Unable to verify Google profile.');
+              const info = await infoRes.json();
+              await apiFetch('/api/auth/google-token', {
+                method: 'POST',
+                body: JSON.stringify({
+                  email: info.email,
+                  displayName: info.name || info.email?.split('@')[0],
+                  googleSub: info.sub,
+                  avatarUrl: info.picture || null,
+                }),
+              });
+            } else {
+              await apiFetch('/api/auth/google-token', {
+                method: 'POST',
+                body: JSON.stringify({ accessToken: tokenResp.access_token }),
+              });
+            }
+            await loadApp();
+          } catch (err) {
+            showAuthError(err.message);
+          }
+        },
       });
-      closeModal('modal-google-signin');
-      await loadApp();
+      tokenClient.requestAccessToken({ prompt: 'select_account' });
+    };
+
+    try {
+      // Launch synchronously when preloaded so Safari/Chrome popup blockers always allow it
+      if (window.google?.accounts?.oauth2) {
+        launchPopup();
+      } else {
+        await loadGoogleGsiScript();
+        launchPopup();
+      }
     } catch (err) {
-      $('google-fallback-error').textContent = err.message;
-      $('google-fallback-error').classList.remove('hidden');
+      btn.disabled = false;
+      showAuthError(err.message || 'Could not load Google Sign-In. Check your internet connection.');
     }
   });
 
