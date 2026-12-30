@@ -18,7 +18,7 @@
       "destination": "/api/index?__path=:path*"
     },
     {
-      "source": "/((?!api/|styles\\.css|app\\.js|static-sandbox\\.js|config\\.js|robots\\.txt|favicon\\.svg).*)",
+      "source": "/((?!api/|styles\\.css|app\\.js|i18n\\.js|static-sandbox\\.js|config\\.js|robots\\.txt|favicon\\.svg).*)",
       "destination": "/index.html"
     }
   ],

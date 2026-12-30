@@ -740,3 +740,69 @@ test('Daily Scenario 9: Account-saved theme (system/light/dark), 30-min server-s
     await srv.close();
   }
 });
+
+test('Daily Scenario 10: v1.1 bilingual preferredLang persistence, onboarding language+theme confirmation, i18n parity, tooltips & scroll-lock', async () => {
+  const srv = await startTestServer();
+  try {
+    // Register brand-new user -> verify onboarding PATCH persists displayName + preferredLang + preferredTheme atomically
+    const reg = await reqJson(srv.baseUrl, '/api/auth/register', {
+      method: 'POST',
+      body: { username: 'hkfriend', password: '123' },
+    });
+    assert.equal(reg.status, 201);
+    assert.equal(reg.json.user.needsDisplayNameConfirm, true);
+
+    // Invalid language rejected with 400
+    const badLang = await reqJson(srv.baseUrl, '/api/profile', {
+      method: 'PATCH',
+      cookie: reg.cookie,
+      body: { preferredLang: 'fr' },
+    });
+    assert.equal(badLang.status, 400);
+
+    // Confirm onboarding with zh-HK + dark theme + master name
+    const setup = await reqJson(srv.baseUrl, '/api/profile', {
+      method: 'PATCH',
+      cookie: reg.cookie,
+      body: {
+        displayName: '阿明',
+        confirmDisplayName: true,
+        preferredLang: 'zh-HK',
+        preferredTheme: 'dark',
+      },
+    });
+    assert.equal(setup.status, 200);
+    assert.equal(setup.json.user.displayName, '阿明');
+    assert.equal(setup.json.user.needsDisplayNameConfirm, false);
+    assert.equal(setup.json.user.preferredLang, 'zh-HK');
+    assert.equal(setup.json.user.preferredTheme, 'dark');
+
+    // Verify persistence across fresh bootstrap
+    const boot = await reqJson(srv.baseUrl, '/api/bootstrap', { cookie: reg.cookie });
+    assert.equal(boot.status, 200);
+    assert.equal(boot.json.currentUser.preferredLang, 'zh-HK');
+    assert.equal(boot.json.currentUser.preferredTheme, 'dark');
+
+    // Verify i18n EN / zh-HK key parity
+    const { DICT } = await import('../public/i18n.js');
+    const enKeys = Object.keys(DICT.en).sort();
+    const zhKeys = Object.keys(DICT['zh-HK']).sort();
+    assert.deepEqual(zhKeys, enKeys, 'zh-HK dictionary must have 100% key parity with EN dictionary');
+
+    // Verify v1.1 HTML/CSS/JS invariants
+    const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
+    const css = fs.readFileSync(path.join(ROOT, 'public/styles.css'), 'utf8');
+    const js = fs.readFileSync(path.join(ROOT, 'public/app.js'), 'utf8');
+    assert.ok(html.includes('id="auth-lang-toggle"'), 'Login top-right language toggle must exist');
+    assert.ok(html.includes('id="lang-toggle-group"'), 'Sidebar bottom-left language toggle must exist');
+    assert.ok(html.includes('id="confirm-lang-group"'), 'Onboarding modal language toggle must exist');
+    assert.ok(html.includes('id="confirm-theme-group"'), 'Onboarding modal theme toggle must exist');
+    assert.ok(html.includes('class="tip-title"'), 'Section titles must support tap/hover tooltips');
+    assert.ok(css.includes('body.modal-open'), 'CSS must lock background scrolling while modal is open');
+    assert.ok(js.includes('ledger-row-clickable'), 'Expense rows must be tap-to-expand directly');
+    assert.equal(js.includes('View splits'), false, 'Redundant "View splits" button must be removed');
+  } finally {
+    await srv.close();
+  }
+});
+

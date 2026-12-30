@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member')),
   preferred_currency TEXT NOT NULL DEFAULT 'HKD',
   preferred_theme TEXT NOT NULL DEFAULT 'system' CHECK (preferred_theme IN ('system', 'light', 'dark')),
+  preferred_lang TEXT NOT NULL DEFAULT 'en' CHECK (preferred_lang IN ('en', 'zh-HK')),
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   login_count INTEGER NOT NULL DEFAULT 1 CHECK (login_count >= 0),
   last_login_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
