@@ -48,12 +48,16 @@ test('vercel.json configures weekly Monday cron and strict security/noindex head
   assert.ok(headerMap['X-Robots-Tag']?.includes('noindex'));
 });
 
-test('v3 production UI checks: no preview/sandbox wording in index.html, pure login gate, and config.js loaded', () => {
+test('v3 production UI checks: real Google OAuth GIS only, no preview/sandbox wording, pure login gate, and config.js loaded', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  const cfg = fs.readFileSync(path.join(ROOT, 'public', 'config.js'), 'utf8');
   const visibleHtml = html.replace(/<!--[\s\S]*?-->/g, '');
   assert.equal(/preview mode/i.test(visibleHtml), false, 'index.html must not contain "preview mode" text');
   assert.equal(/\bsandbox\b/i.test(visibleHtml), false, 'index.html must not contain "sandbox" text');
+  assert.equal(html.includes('modal-google-signin'), false, 'Fake email-typing Google fallback modal must be removed');
+  assert.ok(html.includes('https://accounts.google.com/gsi/client'), 'index.html must preload official Google Identity Services script');
   assert.ok(html.includes('<script src="./config.js"></script>'), 'index.html must load ./config.js before app.js');
+  assert.ok(cfg.includes('.apps.googleusercontent.com'), 'public/config.js must have a live Google OAuth Web Client ID');
   assert.ok(html.includes('class="auth-divider"'), 'Landing page must have clean line breaker divider');
   assert.ok(html.includes('id="btn-google-oauth"'), 'Landing page must have Continue with Google button');
   assert.equal(html.includes('demo-account-list'), false, 'Landing page must NEVER display a list of accounts');

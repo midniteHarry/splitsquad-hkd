@@ -1,13 +1,10 @@
 // ============================================================================
 // SplitSquad HKD v3 — Public Client Configuration
 // ============================================================================
-// To enable live 1-click Google Sign-In popup directly on GitHub Pages
-// (even before connecting Supabase on Vercel), paste your Google Cloud
-// Web OAuth Client ID below (public value, safe to commit):
-//   e.g. '1234567890-abcdefg.apps.googleusercontent.com'
-//
+// Public Google OAuth 2.0 Web Client ID (safe for client-side GIS popup).
 // When deployed on Vercel with SUPABASE_URL configured, Supabase Google OAuth
-// takes precedence automatically.
+// takes precedence automatically; otherwise Google Identity Services launches
+// the official Google Sign-In popup directly with this Client ID.
 window.SPLITSQUAD_CONFIG = {
-  googleClientId: '',
+  googleClientId: '395642401252-cokqkl1qf459pjno9ffmcgfoccpkdi9u.apps.googleusercontent.com',
 };

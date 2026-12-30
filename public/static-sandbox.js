@@ -428,28 +428,21 @@ export async function handleStaticApi(url, options = {}) {
     return { authenticated: true, user: sanitizeSelf(u) };
   }
 
-  if (method === 'POST' && (pathname === '/api/auth/sandbox-login' || pathname === '/api/auth/google-token')) {
-    if (body.userId) {
-      const u = db.users.find((x) => x.id === body.userId && x.isActive);
-      if (!u) throw new Error('Account not found or disabled.');
-      u.loginCount += 1;
-      u.lastLoginAt = new Date().toISOString();
-      addAudit(db, u.id, 'auth.login', 'profile', u.id, `${u.displayName} signed in with Google`);
-      saveDb(db);
-      localStorage.setItem(SESSION_KEY, u.id);
-      return { authenticated: true, user: sanitizeSelf(u) };
-    }
+  if (method === 'POST' && pathname === '/api/auth/google-token') {
     const cleanEmail = String(body.email || '').trim().toLowerCase();
-    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) throw new Error('Valid Google email address required.');
+    const googleSub = String(body.googleSub || '').trim();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || !googleSub) {
+      throw new Error('Verified Google OAuth profile is required.');
+    }
     const existing = db.users.find(
       (u) =>
-        (body.googleSub && u.googleSub && u.googleSub === body.googleSub) ||
+        (u.googleSub && u.googleSub === googleSub) ||
         (u.email && u.email.toLowerCase() === cleanEmail)
     );
     if (existing) {
       if (!existing.isActive) throw new Error('Account deactivated by admin.');
-      if (body.googleSub && !existing.googleSub) existing.googleSub = body.googleSub;
-      if (body.avatarUrl && !existing.avatarUrl) existing.avatarUrl = body.avatarUrl;
+      if (!existing.googleSub) existing.googleSub = googleSub;
+      if (body.avatarUrl) existing.avatarUrl = body.avatarUrl;
       existing.loginCount += 1;
       existing.lastLoginAt = new Date().toISOString();
       addAudit(db, existing.id, 'auth.login', 'profile', existing.id, `${existing.displayName} signed in with Google`);
