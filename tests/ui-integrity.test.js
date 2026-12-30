@@ -35,10 +35,10 @@ test('Supabase SQL migration enables RLS on every table, enforces unique per-gro
   assert.ok(sql.includes("NEW.role := 'admin'"), 'First registered account must automatically become admin');
 });
 
-test('vercel.json configures weekly Monday cron and strict security/noindex headers', () => {
+test('vercel.json configures daily cron fallback and strict security/noindex headers', () => {
   const config = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
   assert.equal(config.crons?.[0]?.path, '/api/cron/refresh-fx');
-  assert.equal(config.crons?.[0]?.schedule, '0 0 * * 1');
+  assert.equal(config.crons?.[0]?.schedule, '0 0 * * *');
 
   const headers = config.headers?.[0]?.headers || [];
   const headerMap = Object.fromEntries(headers.map((h) => [h.key, h.value]));

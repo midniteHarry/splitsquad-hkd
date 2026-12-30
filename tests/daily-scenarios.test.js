@@ -683,3 +683,60 @@ test('Daily Scenario 8: Frontend slow-network resilience, canonical redirect_uri
   assert.ok(js.includes("addEventListener('online'"), 'app.js must recover when back online');
   assert.ok(!js.includes('initTokenClient'), 'app.js must never call deprecated GSI initTokenClient');
 });
+
+test('Daily Scenario 9: Account-saved theme (system/light/dark), 30-min server-side FX auto-refresh TTL, minimal login & signed currency UI', async () => {
+  const srv = await startTestServer();
+  try {
+    const harry = await reqJson(srv.baseUrl, '/api/auth/login', { method: 'POST', body: { username: 'harry', password: '123' } });
+    const chloe = await reqJson(srv.baseUrl, '/api/auth/login', { method: 'POST', body: { username: 'chloe', password: '123' } });
+    assert.equal(harry.json.user.preferredTheme, 'system');
+
+    // Invalid theme rejected cleanly with 400
+    const badTheme = await reqJson(srv.baseUrl, '/api/profile', {
+      method: 'PATCH',
+      cookie: harry.cookie,
+      body: { preferredTheme: 'neon' },
+    });
+    assert.equal(badTheme.status, 400);
+
+    // Save dark theme on Harry's account -> persists across bootstrap while Chloe remains system
+    const setDark = await reqJson(srv.baseUrl, '/api/profile', {
+      method: 'PATCH',
+      cookie: harry.cookie,
+      body: { preferredTheme: 'dark' },
+    });
+    assert.equal(setDark.status, 200);
+    assert.equal(setDark.json.user.preferredTheme, 'dark');
+
+    const harryBoot = await reqJson(srv.baseUrl, '/api/bootstrap', { cookie: harry.cookie });
+    const chloeBoot = await reqJson(srv.baseUrl, '/api/bootstrap', { cookie: chloe.cookie });
+    assert.equal(harryBoot.json.currentUser.preferredTheme, 'dark');
+    assert.equal(chloeBoot.json.currentUser.preferredTheme, 'system');
+
+    // Backdate FX fetchedAt by 31 minutes -> server auto-refreshes on next bootstrap
+    const staleIso = new Date(Date.now() - 31 * 60 * 1000).toISOString();
+    srv.store.state.exchangeRates.fetchedAt = staleIso;
+    const afterRefresh = await reqJson(srv.baseUrl, '/api/bootstrap', { cookie: harry.cookie });
+    assert.equal(afterRefresh.status, 200);
+    const refreshedTs = new Date(afterRefresh.json.exchangeRates.fetchedAt).getTime();
+    const nextTs = new Date(afterRefresh.json.exchangeRates.nextRefreshAt).getTime();
+    assert.ok(Date.now() - refreshedTs < 15000, 'Stale (>30 min) FX rates must auto-refresh server-side');
+    assert.ok(
+      Math.abs(nextTs - refreshedTs - 30 * 60 * 1000) < 2000,
+      'nextRefreshAt must schedule +30 minutes ahead'
+    );
+
+    // UI assertions: minimal login page (no explanation panel), no HKD pill next to logo, theme toggle & anchored pointer
+    const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
+    const js = fs.readFileSync(path.join(ROOT, 'public/app.js'), 'utf8');
+    assert.equal(html.includes('auth-brand-panel'), false, 'Landing page must omit explanation panel');
+    assert.equal(html.includes('class="auth-pillars"'), false, 'Landing page must omit marketing bullet pillars');
+    assert.ok(html.includes('id="theme-toggle-group"'), 'Bottom-left theme toggle must exist');
+    assert.ok(html.includes('id="onboarding-pointer"'), 'Anchored onboarding pointer must exist');
+    assert.ok(html.includes('id="btn-mobile-new-group"'), 'Mobile topbar + New button must exist');
+    assert.ok(js.includes('function formatSignedImpact('), 'app.js must implement signed +/- currency impact formatter');
+    assert.equal(js.includes('you lent '), false, 'Expense ledger must use +/- green/red instead of "you lent"');
+  } finally {
+    await srv.close();
+  }
+});

@@ -2617,4 +2617,250 @@ button[data-busy="true"] {
   pointer-events: none;
 }
 
+/* ============================================================================
+   SplitSquad v3.3 — Minimal Login, Anchored Pointers, Mobile Fix & Dark Theme
+   ============================================================================ */
+
+/* 1. Minimal Centered Login Gate (Title + Login Box Only) */
+.auth-minimal-container {
+  width: 100%;
+  max-width: 400px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 20px;
+}
+
+.auth-minimal-brand {
+  text-align: center;
+}
+
+.auth-brand-title {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+/* 2. Bottom-Left Theme Toggle */
+.sidebar-pref-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.pref-label {
+  font-size: 12px;
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.theme-segmented {
+  display: inline-flex;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.theme-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+
+.theme-btn:hover {
+  color: var(--ink-primary);
+}
+
+.theme-btn.active {
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+/* 3. Pixel-Accurate Anchored Onboarding Pointer (Desktop Sidebar & Mobile Topbar) */
+.onboarding-pointer {
+  position: fixed;
+  z-index: 48;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  background: var(--emerald);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: 0 8px 22px rgba(15, 92, 67, 0.34);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.onboarding-pointer .onboarding-pointer-arrow {
+  flex-shrink: 0;
+  color: #7ce0b5;
+}
+
+.onboarding-pointer.mode-desktop {
+  flex-direction: row;
+  animation: splitsquad-nudge-x 1.5s ease-in-out infinite;
+}
+
+.onboarding-pointer.mode-desktop .arrow-up {
+  display: none;
+}
+
+.onboarding-pointer.mode-mobile {
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  animation: splitsquad-nudge-y 1.5s ease-in-out infinite;
+}
+
+.onboarding-pointer.mode-mobile .arrow-left {
+  display: none;
+}
+
+@keyframes splitsquad-nudge-x {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(6px); }
+}
+
+@keyframes splitsquad-nudge-y {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(5px); }
+}
+
+/* Mobile topbar + New button (shown only on mobile when user has 0 groups) */
+.mobile-new-group-btn {
+  display: none;
+}
+
+@media (max-width: 820px) {
+  .mobile-new-group-btn:not(.hidden) {
+    display: inline-flex;
+  }
+
+  /* Fix mobile sidebar drawer & logout button overlap with fixed bottom bar */
+  .sidebar-backdrop {
+    z-index: 55;
+  }
+
+  .sidebar {
+    z-index: 60;
+    height: 100dvh;
+    max-height: 100dvh;
+  }
+
+  .sidebar-footer {
+    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* 4. Full Dark Theme Palette (System / Light / Dark saved per account) */
+[data-theme="dark"] {
+  --bg-canvas: hsl(168, 16%, 9%);
+  --bg-surface: hsl(168, 14%, 13%);
+  --bg-subtle: hsl(168, 14%, 18%);
+  --bg-hover: hsl(165, 16%, 21%);
+
+  --border: hsl(168, 12%, 23%);
+  --border-strong: hsl(168, 12%, 31%);
+
+  --ink-primary: hsl(150, 18%, 94%);
+  --ink-secondary: hsl(160, 10%, 72%);
+  --ink-muted: hsl(160, 8%, 56%);
+
+  --emerald: hsl(158, 62%, 38%);
+  --emerald-hover: hsl(158, 64%, 44%);
+  --emerald-soft: hsla(158, 56%, 34%, 0.22);
+  --emerald-ink: hsl(154, 68%, 62%);
+
+  --vermilion: hsl(10, 74%, 60%);
+  --vermilion-soft: hsla(10, 72%, 52%, 0.2);
+  --vermilion-ink: hsl(10, 86%, 70%);
+
+  --amber: hsl(38, 86%, 58%);
+  --amber-soft: hsla(38, 80%, 48%, 0.2);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.32), 0 12px 28px -14px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 20px 52px -14px rgba(0, 0, 0, 0.65);
+
+  color-scheme: dark;
+}
+
+[data-theme="dark"] .topbar {
+  background: hsla(168, 14%, 12%, 0.88);
+}
+
+[data-theme="dark"] .mobile-bottom-nav {
+  background: hsla(168, 14%, 12%, 0.96);
+  box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.35);
+}
+
+[data-theme="dark"] input,
+[data-theme="dark"] select,
+[data-theme="dark"] textarea {
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  border-color: var(--border);
+}
+
+[data-theme="dark"] .btn-secondary {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  border-color: var(--border);
+}
+
+[data-theme="dark"] .btn-secondary:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+[data-theme="dark"] .btn-google {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  border-color: var(--border-strong);
+}
+
+[data-theme="dark"] .btn-google:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+[data-theme="dark"] .tag-pill.fx {
+  color: hsl(40, 92%, 72%);
+}
+
+[data-theme="dark"] .fx-card.base {
+  border-color: hsla(158, 56%, 48%, 0.4);
+}
+
+[data-theme="dark"] .toast {
+  background: hsl(168, 16%, 20%);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-strong);
+}
+
+[data-theme="dark"] .modal-overlay {
+  background: rgba(5, 10, 8, 0.72);
+}
+
+[data-theme="dark"] .auth-tab.active,
+[data-theme="dark"] .seg-btn.active {
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+}
+
+
 

@@ -222,18 +222,154 @@ function convertFromHkdCents(hkdCents, targetCode) {
   return Number.isFinite(perHkd) && perHkd > 0 ? Math.round(hkdCents * perHkd) : hkdCents;
 }
 
-function formatCents(cents, code = 'HKD') {
-  const meta = getCurrencyMeta(code);
-  const sign = cents < 0 ? '-' : '';
-  const major = Math.abs(cents) / 100;
-  return `${sign}${meta.symbol}${major.toLocaleString('en-HK', {
-    minimumFractionDigits: meta.decimals,
-    maximumFractionDigits: meta.decimals,
-  })}`;
+const NATIVE_SYMBOLS = {
+  HKD: '$',
+  USD: '$',
+  JPY: '¥',
+  TWD: '$',
+  CNY: '¥',
+  GBP: '£',
+  EUR: '€',
+  SGD: '$',
+  AUD: '$',
+  CAD: '$',
+  KRW: '₩',
+  THB: '฿',
+};
+
+function getNativeSymbol(code) {
+  return NATIVE_SYMBOLS[code] || getCurrencyMeta(code).symbol || '$';
 }
 
-function formatDisplayFromHkd(hkdCents) {
-  return formatCents(convertFromHkdCents(hkdCents, state.displayCurrency), state.displayCurrency);
+function formatNumberForCurrency(absCents, code) {
+  const meta = getCurrencyMeta(code);
+  const major = Math.abs(absCents) / 100;
+  return major.toLocaleString('en-HK', {
+    minimumFractionDigits: meta.decimals,
+    maximumFractionDigits: meta.decimals,
+  });
+}
+
+function formatCents(cents, code = 'HKD') {
+  return formatSmartAmount(cents, code, { signed: false, forceCode: false });
+}
+
+/**
+ * Formats an amount in `code` relative to the selected bottom-left display currency:
+ * - Same as display currency: omits code -> `$7.63`, `+$7.63`, `-$42.50`
+ * - Different from display currency: shows code + native symbol -> `JPY ¥1,000`, `-JPY ¥1,000`
+ */
+function formatSmartAmount(cents, code = state.displayCurrency, { signed = false, forceCode = false } = {}) {
+  const sym = getNativeSymbol(code);
+  const num = formatNumberForCurrency(cents, code);
+  const sign = cents < 0 ? '-' : signed && cents > 0 ? '+' : '';
+  const showCode = forceCode || code !== state.displayCurrency;
+  return showCode ? `${sign}${code} ${sym}${num}` : `${sign}${sym}${num}`;
+}
+
+function formatDisplayFromHkd(hkdCents, { signed = false, forceCode = false } = {}) {
+  const converted = convertFromHkdCents(hkdCents, state.displayCurrency);
+  return formatSmartAmount(converted, state.displayCurrency, { signed, forceCode });
+}
+
+/**
+ * Signed +/- impact relative to display currency:
+ * - Matches display currency: `+$7.63` / `-$42.50`
+ * - Foreign currency: `-JPY ¥1,000 (~HKD $50.89)` / `+USD $280.00 (~HKD $2,178.99)`
+ */
+function formatSignedImpact(origCents, origCode, hkdCents) {
+  const disp = state.displayCurrency;
+  if (origCode === disp) {
+    return formatSmartAmount(origCents, origCode, { signed: true });
+  }
+  const primary = formatSmartAmount(origCents, origCode, { signed: true });
+  const approxDispCents = Math.abs(convertFromHkdCents(hkdCents, disp));
+  const approxStr = formatSmartAmount(approxDispCents, disp, { signed: false, forceCode: true });
+  return `${primary} (~${approxStr})`;
+}
+
+function applyTheme(pref = state.themePref || 'system') {
+  const clean = ['system', 'light', 'dark'].includes(pref) ? pref : 'system';
+  state.themePref = clean;
+  const prefersDark =
+    typeof window !== 'undefined' &&
+    window.matchMedia &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const resolved = clean === 'dark' || (clean === 'system' && prefersDark) ? 'dark' : 'light';
+  document.documentElement.dataset.theme = resolved;
+  try {
+    localStorage.setItem('ss_theme', clean);
+  } catch {
+    // ignore storage errors
+  }
+  const grp = $('theme-toggle-group');
+  if (grp) {
+    grp.querySelectorAll('[data-theme-choice]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.themeChoice === clean);
+    });
+  }
+}
+
+function positionOnboardingPointer() {
+  const ptr = $('onboarding-pointer');
+  if (!ptr) return;
+
+  const hasBootstrap = Boolean(state.bootstrap);
+  const hasGroups = Boolean(state.bootstrap?.groups?.length);
+  const modalOpen = Boolean(document.querySelector('.modal-overlay:not(.hidden)'));
+  const appHidden = $('app-view')?.classList.contains('hidden');
+
+  if (!hasBootstrap || hasGroups || modalOpen || appHidden) {
+    ptr.classList.add('hidden');
+    return;
+  }
+
+  const isMobile = window.innerWidth <= 820;
+  if (isMobile) {
+    const sidebarOpen = $('sidebar')?.classList.contains('open');
+    const target = sidebarOpen ? $('btn-open-new-group') : $('btn-mobile-new-group');
+    if (!target || target.classList.contains('hidden')) {
+      ptr.classList.add('hidden');
+      return;
+    }
+    const rect = target.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) {
+      ptr.classList.add('hidden');
+      return;
+    }
+    ptr.classList.remove('hidden', 'mode-desktop', 'mode-mobile');
+    if (sidebarOpen) {
+      ptr.classList.add('mode-desktop');
+      const ptrRect = ptr.getBoundingClientRect();
+      const left = Math.min(rect.right + 10, window.innerWidth - ptrRect.width - 8);
+      const top = Math.max(8, rect.top + rect.height / 2 - ptrRect.height / 2);
+      ptr.style.left = `${Math.round(left)}px`;
+      ptr.style.top = `${Math.round(top)}px`;
+    } else {
+      ptr.classList.add('mode-mobile');
+      const ptrRect = ptr.getBoundingClientRect();
+      const left = Math.max(8, Math.min(rect.left + rect.width / 2 - ptrRect.width / 2, window.innerWidth - ptrRect.width - 8));
+      const top = rect.bottom + 8;
+      ptr.style.left = `${Math.round(left)}px`;
+      ptr.style.top = `${Math.round(top)}px`;
+    }
+  } else {
+    const target = $('btn-open-new-group');
+    if (!target) {
+      ptr.classList.add('hidden');
+      return;
+    }
+    const rect = target.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) {
+      ptr.classList.add('hidden');
+      return;
+    }
+    ptr.classList.remove('hidden', 'mode-mobile');
+    ptr.classList.add('mode-desktop');
+    const ptrRect = ptr.getBoundingClientRect();
+    ptr.style.left = `${Math.round(rect.right + 12)}px`;
+    ptr.style.top = `${Math.round(rect.top + rect.height / 2 - ptrRect.height / 2)}px`;
+  }
 }
 
 function formatShortDate(iso) {
@@ -431,6 +567,7 @@ async function loadApp() {
   const data = await apiFetch('/api/bootstrap');
   state.bootstrap = data;
   state.displayCurrency = data.currentUser?.preferredCurrency || 'HKD';
+  applyTheme(data.currentUser?.preferredTheme || 'system');
 
   $('auth-view').classList.add('hidden');
   $('app-view').classList.remove('hidden');
@@ -506,6 +643,10 @@ function renderAll() {
   const hasGroups = groups.length > 0;
   $('empty-groups-onboarding').classList.toggle('hidden', hasGroups);
   $('btn-open-new-group').classList.toggle('highlight-pulse', !hasGroups);
+  if ($('btn-mobile-new-group')) {
+    $('btn-mobile-new-group').classList.toggle('hidden', hasGroups);
+    $('btn-mobile-new-group').classList.toggle('highlight-pulse', !hasGroups);
+  }
   $('btn-open-add-expense').disabled = !hasGroups;
   $('btn-open-settle').disabled = friends.length === 0;
   if ($('mob-nav-add')) $('mob-nav-add').disabled = !hasGroups;
@@ -534,7 +675,7 @@ function renderAll() {
             ${renderAvatarHtml(f, 'sm').replace('width:32px', '')}
             <span>${escapeHtml(f.displayName)}</span>
           </span>
-          <span class="mono ${badgeCls}" style="font-size:11.5px;font-weight:700">${net === 0 ? '0' : (net > 0 ? '+' : '') + escapeHtml(formatDisplayFromHkd(net))}</span>
+          <span class="mono ${badgeCls}" style="font-size:11.5px;font-weight:700">${net === 0 ? escapeHtml(formatDisplayFromHkd(0)) : escapeHtml(formatDisplayFromHkd(net, { signed: true }))}</span>
         </button>
       `;
       })
@@ -601,8 +742,8 @@ function renderAll() {
     $('page-title').textContent = 'Expenses & Settlements';
     $('page-subtitle').textContent = `All group & 1-on-1 transactions · Displaying in ${state.displayCurrency}`;
   } else if (state.activeView === 'fx') {
-    $('page-title').textContent = 'Weekly FX Rates';
-    $('page-subtitle').textContent = 'Automated weekly Monday 00:00 UTC HKD currency feed';
+    $('page-title').textContent = 'Live FX Rates';
+    $('page-subtitle').textContent = 'Auto-refreshed server-side every 30 minutes';
   } else if (state.activeView === 'admin') {
     $('page-title').textContent = 'Admin & Security';
     $('page-subtitle').textContent = 'Admin-only access controls, password reset, audit log & backups';
@@ -614,6 +755,8 @@ function renderAll() {
   renderExpensesView();
   renderFxView();
   if (currentUser.role === 'admin') renderAdminView();
+
+  requestAnimationFrame(positionOnboardingPointer);
 }
 
 // ----------------------------------------------------------------------------
@@ -625,15 +768,21 @@ function renderOverview() {
   const friendsById = Object.fromEntries(friends.map((f) => [f.id, f]));
 
   const netEl = $('kpi-net-balance');
-  netEl.textContent = (balances.myNetHkdCents > 0 ? '+' : '') + formatDisplayFromHkd(balances.myNetHkdCents);
+  netEl.textContent = formatDisplayFromHkd(balances.myNetHkdCents, { signed: true });
   netEl.className = `kpi-value mono ${balances.myNetHkdCents > 0 ? 'positive' : balances.myNetHkdCents < 0 ? 'negative' : ''}`;
   $('kpi-net-note').textContent =
-    balances.myNetHkdCents > 0 ? 'Net amount to collect' : balances.myNetHkdCents < 0 ? 'Net amount you owe' : 'You are all settled up';
+    balances.myNetHkdCents > 0 ? 'Net to collect' : balances.myNetHkdCents < 0 ? 'Net you owe' : 'All settled up';
 
-  $('kpi-owed-to-you').textContent = formatDisplayFromHkd(balances.myToCollectHkdCents);
-  $('kpi-you-owe').textContent = formatDisplayFromHkd(balances.myYouOweHkdCents);
+  $('kpi-owed-to-you').textContent =
+    balances.myToCollectHkdCents > 0
+      ? formatDisplayFromHkd(balances.myToCollectHkdCents, { signed: true })
+      : formatDisplayFromHkd(0);
+  $('kpi-you-owe').textContent =
+    balances.myYouOweHkdCents > 0
+      ? formatDisplayFromHkd(-balances.myYouOweHkdCents, { signed: true })
+      : formatDisplayFromHkd(0);
   $('kpi-total-spend').textContent = formatDisplayFromHkd(balances.totalSpendHkdCents);
-  $('kpi-fx-stamp').textContent = `FX synced ${formatShortDate(exchangeRates.fetchedAt)}`;
+  $('kpi-fx-stamp').textContent = `FX synced ${formatDateTime(exchangeRates.fetchedAt)}`;
 
   const listEl = $('overview-balances-list');
   const openFriends = Object.values(balances.byFriend || {}).filter(
@@ -651,12 +800,11 @@ function renderOverview() {
       .map((fb) => {
         const friend = friendsById[fb.friendId] || getMasterUser(fb.friendId);
         const net = fb.netHkdCents;
+        const statusCls = net > 0 ? 'positive' : net < 0 ? 'negative' : 'muted';
         const statusText =
-          net > 0
-            ? `owes you ${formatDisplayFromHkd(net)} net`
-            : net < 0
-            ? `you owe ${formatDisplayFromHkd(-net)} net`
-            : 'mutually offsetting pending items (HK$0 net)';
+          net !== 0
+            ? formatDisplayFromHkd(net, { signed: true })
+            : `${formatDisplayFromHkd(0)} (mutual offset)`;
         const badgeCls = net > 0 ? 'pos' : net < 0 ? 'neg' : 'zero';
 
         const chips = (fb.byContext || [])
@@ -664,7 +812,7 @@ function renderOverview() {
             const gName = ctx.groupId ? groupsById[ctx.groupId]?.name || 'Group' : '1-on-1 Friend';
             const nick = ctx.groupId ? getDisplayNameInContext(fb.friendId, ctx.groupId) : friend?.displayName;
             const amtCls = ctx.netHkdCents > 0 ? 'positive' : ctx.netHkdCents < 0 ? 'negative' : 'muted';
-            const dir = ctx.netHkdCents > 0 ? `collect ${formatDisplayFromHkd(ctx.netHkdCents)}` : ctx.netHkdCents < 0 ? `owe ${formatDisplayFromHkd(-ctx.netHkdCents)}` : 'offset';
+            const dir = ctx.netHkdCents !== 0 ? formatDisplayFromHkd(ctx.netHkdCents, { signed: true }) : formatDisplayFromHkd(0);
             return `<span class="ctx-chip"><strong>${escapeHtml(gName)}</strong> (${escapeHtml(nick)}): <span class="mono ${amtCls}">${escapeHtml(dir)}</span></span>`;
           })
           .join('');
@@ -676,11 +824,11 @@ function renderOverview() {
               ${renderAvatarHtml(friend, 'sm')}
               <div>
                 <strong style="font-size:14.5px">${escapeHtml(friend?.displayName || 'Friend')}</strong>
-                <div class="muted" style="font-size:12.5px">${escapeHtml(statusText)}</div>
+                <div class="mono ${statusCls}" style="font-size:12.5px;font-weight:600">${escapeHtml(statusText)}</div>
               </div>
             </div>
             <div class="acct-bal-right">
-              <span class="balance-badge ${badgeCls}">${net > 0 ? '+' : ''}${escapeHtml(formatDisplayFromHkd(net))}</span>
+              <span class="balance-badge ${badgeCls}">${escapeHtml(formatDisplayFromHkd(net, { signed: true }))}</span>
               <button type="button" class="btn btn-primary btn-sm" data-settle-friend="${escapeHtml(fb.friendId)}">Settle Up</button>
             </div>
           </div>
@@ -914,32 +1062,42 @@ function renderExpenseListInto(container, list, forcedGroupId = null) {
       const grp = exp.groupId ? groupsById[exp.groupId] : null;
       const mySplit = exp.splits.find((s) => s.userId === currentUser.id);
 
-      let myImpactText = 'not involved';
+      let myImpactText = '—';
       let myImpactClass = 'muted';
       if (exp.paidBy === currentUser.id) {
-        const unpaidToMe = exp.splits
+        const unpaidToMeOrig = exp.splits
+          .filter((s) => s.userId !== currentUser.id && !s.settledBySettlementId)
+          .reduce((acc, s) => acc + s.owedCents, 0);
+        const unpaidToMeHkd = exp.splits
           .filter((s) => s.userId !== currentUser.id && !s.settledBySettlementId)
           .reduce((acc, s) => acc + s.owedHkdCents, 0);
-        const totalLent = exp.amountHkdCents - (mySplit?.owedHkdCents || 0);
-        if (unpaidToMe === 0 && totalLent > 0) {
-          myImpactText = `settled (${formatDisplayFromHkd(totalLent)})`;
+        const totalLentOrig = exp.amountCents - (mySplit?.owedCents || 0);
+        const totalLentHkd = exp.amountHkdCents - (mySplit?.owedHkdCents || 0);
+        if (unpaidToMeHkd === 0 && totalLentHkd > 0) {
+          myImpactText = `Settled (${formatSmartAmount(totalLentOrig, exp.currency)})`;
           myImpactClass = 'muted';
-        } else if (unpaidToMe > 0) {
-          myImpactText = `you lent ${formatDisplayFromHkd(unpaidToMe)}`;
+        } else if (unpaidToMeHkd > 0) {
+          myImpactText = formatSignedImpact(unpaidToMeOrig, exp.currency, unpaidToMeHkd);
           myImpactClass = 'positive';
         } else {
-          myImpactText = 'paid for self';
+          myImpactText = 'Paid for self';
           myImpactClass = 'muted';
         }
       } else if (mySplit && mySplit.owedHkdCents > 0) {
         if (mySplit.settledBySettlementId) {
-          myImpactText = `paid (${formatDisplayFromHkd(mySplit.owedHkdCents)})`;
+          myImpactText = `Paid (${formatSmartAmount(mySplit.owedCents, exp.currency)})`;
           myImpactClass = 'muted';
         } else {
-          myImpactText = `you owe ${formatDisplayFromHkd(mySplit.owedHkdCents)}`;
+          myImpactText = formatSignedImpact(-mySplit.owedCents, exp.currency, -mySplit.owedHkdCents);
           myImpactClass = 'negative';
         }
       }
+
+      const isForeign = exp.currency !== state.displayCurrency;
+      const totalPrimary = formatSmartAmount(exp.amountCents, exp.currency);
+      const totalSub = isForeign
+        ? `~${formatDisplayFromHkd(exp.amountHkdCents, { forceCode: true })}`
+        : '';
 
       const isExpanded = state.expandedExpenseIds.has(exp.id);
       const hasSettledSplits = exp.splits.some((s) => s.settledBySettlementId);
@@ -963,7 +1121,7 @@ function renderExpenseListInto(container, list, forcedGroupId = null) {
                 <span>${escapeHtml(exp.description)}</span>
                 ${grp ? `<span class="tag-pill">${escapeHtml(grp.name)}</span>` : '<span class="tag-pill">1-on-1 Friend</span>'}
                 ${exp.category ? `<span class="tag-pill">${escapeHtml(CATEGORY_LABELS[exp.category] || exp.category)}</span>` : ''}
-                ${exp.currency !== 'HKD' ? `<span class="tag-pill fx mono">${escapeHtml(exp.currency)} locked</span>` : ''}
+                ${isForeign ? `<span class="tag-pill fx mono">${escapeHtml(exp.currency)} locked</span>` : ''}
                 ${exp.noteEncrypted ? '<span class="tag-pill enc">Encrypted note</span>' : ''}
               </div>
               <div class="ledger-meta">
@@ -973,11 +1131,11 @@ function renderExpenseListInto(container, list, forcedGroupId = null) {
           </div>
           <div class="ledger-right">
             <div class="ledger-amounts">
-              <strong class="mono">${escapeHtml(formatCents(exp.amountCents, exp.currency))}</strong>
-              <span class="mono">${exp.currency !== 'HKD' ? `≈ ${escapeHtml(formatCents(exp.amountHkdCents, 'HKD'))}` : 'HKD'}</span>
+              <strong class="mono">${escapeHtml(totalPrimary)}</strong>
+              ${totalSub ? `<span class="mono">${escapeHtml(totalSub)}</span>` : ''}
             </div>
             <div class="ledger-amounts" style="min-width:136px">
-              <strong class="mono ${myImpactClass}" style="font-size:12.5px">${escapeHtml(myImpactText)}</strong>
+              <strong class="mono ${myImpactClass}" style="font-size:13px">${escapeHtml(myImpactText)}</strong>
               <span><button type="button" class="text-btn" style="padding:0;font-size:11.5px" data-toggle-exp="${escapeHtml(exp.id)}">${isExpanded ? 'Hide splits' : 'View splits'}</button></span>
             </div>
           </div>
@@ -1018,7 +1176,10 @@ function renderExpenseListInto(container, list, forcedGroupId = null) {
                       settleBtnHtml = `<button type="button" class="split-settle-btn" data-quick-settle-friend="${escapeHtml(s.userId)}" data-quick-settle-dir="theyowe" data-quick-settle-split="${escapeHtml(s.id)}">Settle</button>`;
                     }
                   }
-                  return `<span class="split-chip">${escapeHtml(name)}: <strong class="mono">${escapeHtml(formatCents(s.owedHkdCents, 'HKD'))}</strong> ${pill}${settleBtnHtml}</span>`;
+                  const splitAmt = isForeign
+                    ? `${formatSmartAmount(s.owedCents, exp.currency)} (~${formatDisplayFromHkd(s.owedHkdCents, { forceCode: true })})`
+                    : formatSmartAmount(s.owedCents, exp.currency);
+                  return `<span class="split-chip">${escapeHtml(name)}: <strong class="mono">${escapeHtml(splitAmt)}</strong> ${pill}${settleBtnHtml}</span>`;
                 })
                 .join('')}
             </div>
@@ -1102,7 +1263,6 @@ function renderSettlementListInto(container, list) {
           <div class="ledger-right">
             <div class="ledger-amounts">
               <strong class="mono positive">${escapeHtml(formatDisplayFromHkd(s.amountHkdCents))}</strong>
-              <span class="mono">HKD</span>
             </div>
             <button type="button" class="btn btn-danger-ghost" data-undo-settlement="${escapeHtml(s.id)}">Undo</button>
           </div>
@@ -1129,11 +1289,11 @@ function renderSettlementListInto(container, list) {
 }
 
 // ----------------------------------------------------------------------------
-// View 5: Weekly FX Rates
+// View 5: Live FX Rates (Auto-synced every 30 min)
 // ----------------------------------------------------------------------------
 function renderFxView() {
   const { exchangeRates, currencies, currentUser } = state.bootstrap;
-  $('fx-meta-line').textContent = `${exchangeRates.source} · Last synced ${formatDateTime(exchangeRates.fetchedAt)} · Next cron ${formatShortDate(exchangeRates.nextRefreshAt)}`;
+  $('fx-meta-line').textContent = `${exchangeRates.source} · Last synced ${formatDateTime(exchangeRates.fetchedAt)} · Next auto-sync ${formatDateTime(exchangeRates.nextRefreshAt)}`;
 
   const refreshBtn = $('btn-refresh-fx');
   refreshBtn.classList.toggle('hidden', currentUser.role !== 'admin');
@@ -1308,10 +1468,12 @@ function renderAdminView() {
 // ----------------------------------------------------------------------------
 function openModal(id) {
   $(id).classList.remove('hidden');
+  positionOnboardingPointer();
 }
 
 function closeModal(id) {
   $(id).classList.add('hidden');
+  requestAnimationFrame(positionOnboardingPointer);
 }
 
 // ----------------------------------------------------------------------------
@@ -2055,9 +2217,44 @@ function bindStaticEvents() {
   $('btn-open-sidebar').addEventListener('click', () => {
     $('sidebar').classList.add('open');
     $('sidebar-backdrop').classList.remove('hidden');
+    requestAnimationFrame(positionOnboardingPointer);
   });
-  $('btn-close-sidebar').addEventListener('click', closeMobileSidebar);
-  $('sidebar-backdrop').addEventListener('click', closeMobileSidebar);
+  $('btn-close-sidebar').addEventListener('click', () => {
+    closeMobileSidebar();
+    requestAnimationFrame(positionOnboardingPointer);
+  });
+  $('sidebar-backdrop').addEventListener('click', () => {
+    closeMobileSidebar();
+    requestAnimationFrame(positionOnboardingPointer);
+  });
+
+  // Theme toggle (System / Light / Dark — saved per account + localStorage)
+  applyTheme(localStorage.getItem('ss_theme') || 'system');
+  if (window.matchMedia) {
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+      if ((state.themePref || 'system') === 'system') applyTheme('system');
+    });
+  }
+  window.addEventListener('resize', () => requestAnimationFrame(positionOnboardingPointer));
+  if ($('theme-toggle-group')) {
+    $('theme-toggle-group').querySelectorAll('[data-theme-choice]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const nextTheme = btn.dataset.themeChoice;
+        applyTheme(nextTheme);
+        if (state.bootstrap) {
+          try {
+            await apiFetch('/api/profile', {
+              method: 'PATCH',
+              body: JSON.stringify({ preferredTheme: nextTheme }),
+            });
+            if (state.bootstrap?.currentUser) state.bootstrap.currentUser.preferredTheme = nextTheme;
+          } catch {
+            // Non-fatal
+          }
+        }
+      });
+    });
+  }
 
   // Overview grouping toggle
   $('btn-ov-by-friend').addEventListener('click', () => {
@@ -2093,6 +2290,7 @@ function bindStaticEvents() {
         // Proceed with local session teardown even on transient network blip
       }
       resetClientSession();
+      positionOnboardingPointer();
       try {
         const status = await apiFetch('/api/auth/status');
         state.authStatus = status;
@@ -2106,6 +2304,9 @@ function bindStaticEvents() {
 
   // Group Modal (+ New & Blank onboarding buttons)
   $('btn-open-new-group').addEventListener('click', () => openGroupModal('create'));
+  if ($('btn-mobile-new-group')) {
+    $('btn-mobile-new-group').addEventListener('click', () => openGroupModal('create'));
+  }
   $('btn-empty-create-group').addEventListener('click', () => openGroupModal('create'));
   $('btn-empty-join-group').addEventListener('click', () => openGroupModal('join'));
   $('tab-group-create').addEventListener('click', () => switchGroupModalTab('create'));
@@ -2441,6 +2642,7 @@ function bindStaticEvents() {
   $('mob-nav-groups').addEventListener('click', () => {
     $('sidebar').classList.add('open');
     $('sidebar-backdrop').classList.remove('hidden');
+    requestAnimationFrame(positionOnboardingPointer);
   });
 
   // Expense Filters, FX Converter, Admin Controls
@@ -2454,7 +2656,7 @@ function bindStaticEvents() {
     await withButtonLock($('btn-refresh-fx'), 'Refreshing…', async () => {
       try {
         await apiFetch('/api/fx/refresh', { method: 'POST' });
-        showToast('Weekly HKD exchange rates refreshed.');
+        showToast('Live exchange rates refreshed.');
         await loadApp();
       } catch (err) {
         showToast(err.message, 'error');
