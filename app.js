@@ -1740,18 +1740,19 @@ function bindStaticEvents() {
   });
 
   // Continue with Google — strictly invokes real Google OAuth:
-  // 1) Supabase Google OAuth redirect (when SUPABASE_URL is configured on Vercel), OR
-  // 2) Official Google Identity Services (GIS) OAuth 2.0 popup with verified token exchange.
+  // 1) Official Google Identity Services (GIS) OAuth 2.0 popup with server-verified token exchange, OR
+  // 2) Supabase Google OAuth redirect fallback when only SUPABASE_URL is configured.
   $('btn-google-oauth').addEventListener('click', async () => {
     showAuthError('');
-    if (state.authStatus?.supabaseUrl) {
+    const googleClientId =
+      state.authStatus?.googleClientId || window.SPLITSQUAD_CONFIG?.googleClientId || '';
+
+    if (!googleClientId && state.authStatus?.supabaseUrl) {
       const redirectTo = `${window.location.origin}${window.location.pathname}`;
       window.location.href = `${state.authStatus.supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}`;
       return;
     }
 
-    const googleClientId =
-      state.authStatus?.googleClientId || window.SPLITSQUAD_CONFIG?.googleClientId || '';
     if (!googleClientId) {
       showAuthError('Google Sign-In is not configured for this deployment.');
       return;
