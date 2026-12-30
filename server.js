@@ -27,11 +27,14 @@ const SECURITY_HEADERS = {
   'X-Robots-Tag': 'noindex, nofollow, noarchive',
 };
 
-export function createAppServer({ storeOverride = null } = {}) {
+export function createAppServer({ storeOverride = null, simulateLatencyMs = Number(process.env.SIMULATE_LATENCY_MS || 0) } = {}) {
   return http.createServer(async (req, res) => {
     try {
       const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
       if (urlObj.pathname.startsWith('/api/')) {
+        if (simulateLatencyMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, simulateLatencyMs));
+        }
         return await handleApiRequest(req, res, storeOverride);
       }
 
@@ -55,9 +58,10 @@ export function createAppServer({ storeOverride = null } = {}) {
 
       const ext = path.extname(fullPath).toLowerCase();
       const mime = MIME_TYPES[ext] || 'application/octet-stream';
+      const isMutableAsset = ext === '.html' || ext === '.js' || ext === '.css';
       res.writeHead(200, {
         'Content-Type': mime,
-        'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+        'Cache-Control': isMutableAsset ? 'no-cache, must-revalidate' : 'public, max-age=3600',
         ...SECURITY_HEADERS,
       });
       fs.createReadStream(fullPath).pipe(res);

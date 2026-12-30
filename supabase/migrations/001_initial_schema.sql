@@ -290,6 +290,91 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.update_expense_atomic(
+  p_expense_id UUID,
+  p_group_id UUID,
+  p_description TEXT,
+  p_category TEXT,
+  p_paid_by UUID,
+  p_amount_cents BIGINT,
+  p_currency TEXT,
+  p_fx_rate_to_hkd NUMERIC,
+  p_amount_hkd_cents BIGINT,
+  p_split_type TEXT,
+  p_expense_date DATE,
+  p_note_enc TEXT,
+  p_actor_id UUID,
+  p_splits JSONB
+)
+RETURNS UUID
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+  v_split JSONB;
+  v_sum_cents BIGINT := 0;
+  v_sum_hkd BIGINT := 0;
+  v_settled_count INTEGER := 0;
+BEGIN
+  SELECT COUNT(*) INTO v_settled_count
+    FROM public.expense_splits
+   WHERE expense_id = p_expense_id AND settled_by_settlement_id IS NOT NULL;
+
+  IF v_settled_count > 0 THEN
+    RAISE EXCEPTION 'EXPENSE_HAS_SETTLED_SPLITS: Undo the linked settlement first before editing.'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  FOR v_split IN SELECT * FROM jsonb_array_elements(p_splits)
+  LOOP
+    v_sum_cents := v_sum_cents + (v_split->>'owed_cents')::BIGINT;
+    v_sum_hkd := v_sum_hkd + (v_split->>'owed_hkd_cents')::BIGINT;
+  END LOOP;
+
+  IF v_sum_cents <> p_amount_cents OR v_sum_hkd <> p_amount_hkd_cents THEN
+    RAISE EXCEPTION 'SPLIT_TOTAL_MISMATCH: Splits must sum exactly to expense total.';
+  END IF;
+
+  UPDATE public.expenses
+     SET group_id = p_group_id,
+         description = p_description,
+         category = COALESCE(p_category, ''),
+         paid_by = p_paid_by,
+         amount_cents = p_amount_cents,
+         currency = p_currency,
+         fx_rate_to_hkd = p_fx_rate_to_hkd,
+         amount_hkd_cents = p_amount_hkd_cents,
+         split_type = p_split_type,
+         expense_date = p_expense_date,
+         note_enc = p_note_enc,
+         updated_at = NOW()
+   WHERE id = p_expense_id AND deleted_at IS NULL;
+
+  DELETE FROM public.expense_splits WHERE expense_id = p_expense_id;
+
+  INSERT INTO public.expense_splits (expense_id, user_id, owed_cents, owed_hkd_cents, share_value)
+  SELECT
+    p_expense_id,
+    (s->>'user_id')::UUID,
+    (s->>'owed_cents')::BIGINT,
+    (s->>'owed_hkd_cents')::BIGINT,
+    COALESCE((s->>'share_value')::NUMERIC, 1)
+  FROM jsonb_array_elements(p_splits) AS s;
+
+  INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, summary, metadata)
+  VALUES (
+    p_actor_id,
+    'expense.updated',
+    'expense',
+    p_expense_id::TEXT,
+    format('Updated "%s" (%s %s)', p_description, p_currency, to_char(p_amount_cents / 100.0, 'FM999999990.00')),
+    jsonb_build_object('amount_cents', p_amount_cents, 'currency', p_currency, 'amount_hkd_cents', p_amount_hkd_cents)
+  );
+
+  RETURN p_expense_id;
+END;
+$$;
+
 -- ----------------------------------------------------------------------------
 -- 9. Strict Row-Level Security (RLS) on Every Table
 -- Note: Server API uses service_role key with explicit session authorization;

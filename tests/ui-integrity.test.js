@@ -58,7 +58,7 @@ test('v3 production UI checks: standard OIDC Google redirect (zero GSI popup bug
   assert.equal(html.includes('modal-google-signin'), false, 'Fake email-typing Google fallback modal must be removed');
   assert.equal(html.includes('accounts.google.com/gsi/client'), false, 'Must NOT load broken GSI popup script');
   assert.ok(js.includes('https://accounts.google.com/o/oauth2/v2/auth'), 'app.js must use universal OIDC redirect endpoint');
-  assert.ok(html.includes('<script src="./config.js"></script>'), 'index.html must load ./config.js before app.js');
+  assert.ok(/<script src="\.\/config\.js(\?[^"]*)?"><\/script>/.test(html), 'index.html must load ./config.js before app.js');
   assert.ok(cfg.includes('.apps.googleusercontent.com'), 'public/config.js must have a live Google OAuth Web Client ID');
   assert.ok(html.includes('class="auth-divider"'), 'Landing page must have clean line breaker divider');
   assert.ok(html.includes('id="btn-google-oauth"'), 'Landing page must have Continue with Google button');
