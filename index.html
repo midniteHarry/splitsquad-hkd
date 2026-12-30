@@ -7,15 +7,15 @@
   <meta name="description" content="SplitSquad — Private friends-only expense ledger with Google & Username login, per-group nicknames, dual settlements, and live 30-minute FX updates.">
   <title>SplitSquad — Private Friends Expense Ledger</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <script src="./config.js?v=3.3"></script>
+  <script src="./config.js?v=3.4"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=3.3">
+  <link rel="stylesheet" href="./styles.css?v=3.4">
 </head>
 <body>
-  <div id="offline-banner" class="offline-banner hidden" role="status" aria-live="assertive">
-    You are currently offline. Changes cannot be saved until your connection returns.
+  <div id="offline-banner" class="offline-banner hidden" role="status" aria-live="assertive" data-i18n="offline_banner">
+    Offline — changes cannot be saved until you reconnect.
   </div>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
@@ -34,11 +34,11 @@
       </div>
       <div id="boot-spinner-wrap" class="boot-spinner-wrap">
         <span class="spinner" aria-hidden="true"></span>
-        <p id="boot-loader-text" class="boot-loader-text">Connecting to SplitSquad…</p>
+        <p id="boot-loader-text" class="boot-loader-text" data-i18n="boot_connecting">Connecting to SplitSquad…</p>
       </div>
       <div id="boot-error-box" class="boot-error-box hidden">
         <p id="boot-error-msg" class="inline-error" style="margin-top:0;margin-bottom:12px" role="alert"></p>
-        <button type="button" id="btn-boot-retry" class="btn btn-primary btn-full">Retry Connection</button>
+        <button type="button" id="btn-boot-retry" class="btn btn-primary btn-full" data-i18n="boot_retry">Retry Connection</button>
       </div>
     </div>
   </div>
@@ -47,6 +47,11 @@
        LANDING PAGE / PURE LOGIN GATE (Title + Login Session Only)
        ====================================================================== -->
   <main id="auth-view" class="auth-shell hidden" aria-label="Sign in to SplitSquad">
+    <div class="auth-top-lang" id="auth-lang-toggle" role="group" aria-label="Language">
+      <button type="button" class="theme-btn" data-lang-choice="en">EN</button>
+      <button type="button" class="theme-btn" data-lang-choice="zh-HK">繁中</button>
+    </div>
+
     <section class="auth-minimal-container">
       <div class="auth-minimal-brand">
         <div class="brand-lockup" style="justify-content:center">
@@ -63,23 +68,23 @@
 
       <div class="auth-card">
         <div class="auth-tabs" role="tablist">
-          <button type="button" id="btn-cred-mode-login" class="auth-tab active" role="tab" aria-selected="true">Sign In</button>
-          <button type="button" id="btn-cred-mode-register" class="auth-tab" role="tab" aria-selected="false">Create Account</button>
+          <button type="button" id="btn-cred-mode-login" class="auth-tab active" role="tab" aria-selected="true" data-i18n="auth_sign_in">Sign In</button>
+          <button type="button" id="btn-cred-mode-register" class="auth-tab" role="tab" aria-selected="false" data-i18n="auth_create_account">Create Account</button>
         </div>
 
         <form id="form-credentials">
           <div class="form-group">
-            <label for="auth-username">Username</label>
-            <input type="text" id="auth-username" placeholder="Enter username" required autocomplete="username">
+            <label for="auth-username" data-i18n="auth_username">Username</label>
+            <input type="text" id="auth-username" placeholder="Enter username" data-i18n-ph="auth_username_ph" required autocomplete="username">
           </div>
           <div class="form-group">
-            <label for="auth-password">Password</label>
-            <input type="password" id="auth-password" placeholder="Enter password" required autocomplete="current-password">
+            <label for="auth-password" data-i18n="auth_password">Password</label>
+            <input type="password" id="auth-password" placeholder="Enter password" data-i18n-ph="auth_password_ph" required autocomplete="current-password">
           </div>
-          <button type="submit" id="btn-cred-submit" class="btn btn-primary btn-full">Sign In</button>
+          <button type="submit" id="btn-cred-submit" class="btn btn-primary btn-full" data-i18n="auth_sign_in">Sign In</button>
         </form>
 
-        <div class="auth-divider" role="separator"><span>or</span></div>
+        <div class="auth-divider" role="separator"><span data-i18n="auth_or">or</span></div>
 
         <button type="button" id="btn-google-oauth" class="btn btn-google btn-full">
           <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
@@ -88,7 +93,7 @@
             <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"/>
             <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"/>
           </svg>
-          <span>Continue with Google</span>
+          <span data-i18n="auth_google">Continue with Google</span>
         </button>
 
         <p id="auth-error-msg" class="inline-error hidden" role="alert"></p>
@@ -112,7 +117,7 @@
         <path d="M10 24V4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
         <path d="M3 11L10 3L17 11" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
-      <span class="onboarding-pointer-label">Click <strong>+ New</strong> to start</span>
+      <span class="onboarding-pointer-label" data-i18n="pointer_start">Click + New to start</span>
     </div>
 
     <aside id="sidebar" class="sidebar" aria-label="Primary navigation">
@@ -132,34 +137,34 @@
         </button>
       </div>
 
-      <!-- Main Navigation -->
+      <!-- Main Navigation (Overview/Expenses/FX hidden on mobile drawer since pinned bottom bar owns them) -->
       <nav class="nav-section" aria-label="Main sections">
-        <button type="button" class="nav-item active" data-view="overview" id="nav-overview">
+        <button type="button" class="nav-item active desktop-only-nav" data-view="overview" id="nav-overview">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
-          <span>Overview</span>
+          <span data-i18n="nav_overview">Overview</span>
         </button>
-        <button type="button" class="nav-item" data-view="expenses" id="nav-expenses">
+        <button type="button" class="nav-item desktop-only-nav" data-view="expenses" id="nav-expenses">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 5h16M4 12h16M4 19h10"/></svg>
-          <span>Expenses</span>
+          <span data-i18n="nav_expenses">Expenses</span>
           <span id="nav-expense-count" class="nav-badge mono">0</span>
         </button>
-        <button type="button" class="nav-item" data-view="fx" id="nav-fx">
+        <button type="button" class="nav-item desktop-only-nav" data-view="fx" id="nav-fx">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
-          <span>FX Rates</span>
+          <span data-i18n="nav_fx">FX Rates</span>
         </button>
         <!-- Strictly visible to global Admin ONLY -->
         <button type="button" class="nav-item hidden" data-view="admin" id="nav-admin">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-          <span>Admin &amp; Security</span>
+          <span data-i18n="nav_admin">Admin</span>
         </button>
       </nav>
 
-      <div class="sidebar-divider"></div>
+      <div class="sidebar-divider desktop-only-nav"></div>
 
-      <!-- FRIENDS SECTION (ABOVE GROUPS — auto-populated from shared groups) -->
+      <!-- FRIENDS SECTION (ABOVE GROUPS) -->
       <div class="sidebar-scroll">
         <div class="groups-header">
-          <span class="sidebar-label">Friends</span>
+          <span class="sidebar-label" data-i18n="sec_friends">Friends</span>
           <span id="sidebar-friends-count" class="mini-count mono">0</span>
         </div>
         <div id="sidebar-friends" class="group-list compact-list"></div>
@@ -168,29 +173,37 @@
 
         <!-- GROUPS SECTION (BELOW FRIENDS) -->
         <div class="groups-header">
-          <span class="sidebar-label">Groups</span>
-          <button type="button" id="btn-open-new-group" class="text-btn plus-new-btn" title="Create or join a group">+ New</button>
+          <span class="sidebar-label" data-i18n="sec_groups">Groups</span>
+          <button type="button" id="btn-open-new-group" class="text-btn plus-new-btn" data-i18n="btn_new">+ New</button>
         </div>
         <div id="sidebar-groups" class="group-list compact-list"></div>
       </div>
 
       <div class="sidebar-footer">
         <div class="sidebar-pref-row">
-          <span class="pref-label">Theme</span>
+          <span class="pref-label" data-i18n="pref_lang">Language</span>
+          <div class="theme-segmented" id="lang-toggle-group" role="group" aria-label="Language">
+            <button type="button" class="theme-btn" data-lang-choice="en">EN</button>
+            <button type="button" class="theme-btn" data-lang-choice="zh-HK">繁中</button>
+          </div>
+        </div>
+
+        <div class="sidebar-pref-row">
+          <span class="pref-label" data-i18n="pref_theme">Theme</span>
           <div class="theme-segmented" id="theme-toggle-group" role="group" aria-label="Color theme">
-            <button type="button" class="theme-btn" data-theme-choice="system" title="Match system">Auto</button>
-            <button type="button" class="theme-btn" data-theme-choice="light" title="Light theme">Light</button>
-            <button type="button" class="theme-btn" data-theme-choice="dark" title="Dark theme">Dark</button>
+            <button type="button" class="theme-btn" data-theme-choice="system" data-i18n="theme_system">Auto</button>
+            <button type="button" class="theme-btn" data-theme-choice="light" data-i18n="theme_light">Light</button>
+            <button type="button" class="theme-btn" data-theme-choice="dark" data-i18n="theme_dark">Dark</button>
           </div>
         </div>
 
         <div class="display-currency-row">
-          <label for="display-currency-select">Display in</label>
+          <label for="display-currency-select" data-i18n="pref_display">Display in</label>
           <select id="display-currency-select" class="compact-select mono"></select>
         </div>
 
         <div class="profile-chip">
-          <button type="button" id="btn-open-profile" class="profile-chip-main" title="Edit Master Display Name">
+          <button type="button" id="btn-open-profile" class="profile-chip-main" title="Profile">
             <div id="current-user-avatar" class="avatar sm"></div>
             <div class="profile-meta">
               <strong id="current-user-name"></strong>
@@ -210,28 +223,25 @@
           <button type="button" id="btn-open-sidebar" class="icon-btn mobile-only" aria-label="Open navigation">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
           </button>
-          <div>
-            <h1 id="page-title" class="page-title">Overview</h1>
-            <p id="page-subtitle" class="page-subtitle">Account-to-account balances</p>
+          <div class="topbar-title-wrap">
+            <h1 id="page-title" class="page-title tip-title" tabindex="0" data-tip-key="tip_overview">Overview</h1>
+            <p id="page-subtitle" class="page-subtitle hidden"></p>
           </div>
         </div>
         <div class="topbar-actions">
-          <button type="button" id="btn-mobile-new-group" class="btn btn-primary btn-sm mobile-new-group-btn hidden" title="Create or join a group">+ New</button>
-          <button type="button" id="btn-open-settle" class="btn btn-secondary">Settle Up</button>
-          <button type="button" id="btn-open-add-expense" class="btn btn-primary">+ Add Expense</button>
+          <button type="button" id="btn-mobile-new-group" class="btn btn-primary btn-sm mobile-new-group-btn hidden" data-i18n="btn_new">+ New</button>
+          <button type="button" id="btn-open-settle" class="btn btn-secondary" data-i18n="btn_settle_up">Settle Up</button>
+          <button type="button" id="btn-open-add-expense" class="btn btn-primary desktop-only-btn" data-i18n="btn_add_expense">+ Add Expense</button>
         </div>
       </header>
 
       <main class="content-area">
-        <!-- BLANK ONBOARDING BANNER (Shown ONLY when user has 0 groups) -->
+        <!-- BLANK ONBOARDING BANNER (Shown ONLY when user has 0 groups — clean, zero verbose copy) -->
         <section id="empty-groups-onboarding" class="onboarding-empty hidden" aria-label="Get started">
-          <h2>Welcome! Join or create your first group</h2>
-          <p>
-            Your dashboard is completely private until you create a new group (generating a shareable code) or enter a Group Code from a friend. Once you share a group with someone, they automatically appear under <strong>Friends</strong> for 1-on-1 splits too.
-          </p>
+          <h2 data-i18n="empty_title">Join or create your first group</h2>
           <div class="onboarding-cta-row">
-            <button type="button" id="btn-empty-create-group" class="btn btn-primary">Create New Group</button>
-            <button type="button" id="btn-empty-join-group" class="btn btn-secondary">Join with Group Code</button>
+            <button type="button" id="btn-empty-create-group" class="btn btn-primary" data-i18n="btn_create_group">Create Group</button>
+            <button type="button" id="btn-empty-join-group" class="btn btn-secondary" data-i18n="btn_join_code">Join with Code</button>
           </div>
         </section>
 
@@ -239,36 +249,31 @@
         <section id="view-overview" class="view-section">
           <div class="kpi-strip">
             <article class="kpi-card">
-              <span class="kpi-label">Your Net Balance</span>
+              <span class="kpi-label" data-i18n="kpi_net">Net Balance</span>
               <strong id="kpi-net-balance" class="kpi-value mono">$0.00</strong>
-              <span id="kpi-net-note" class="kpi-sub">All settled up</span>
+              <span id="kpi-net-note" class="kpi-sub hidden"></span>
             </article>
             <article class="kpi-card">
-              <span class="kpi-label">To Collect</span>
+              <span class="kpi-label" data-i18n="kpi_to_collect">To Collect</span>
               <strong id="kpi-owed-to-you" class="kpi-value mono positive">$0.00</strong>
-              <span class="kpi-sub">Friends owe you</span>
             </article>
             <article class="kpi-card">
-              <span class="kpi-label">You Owe</span>
+              <span class="kpi-label" data-i18n="kpi_you_owe">You Owe</span>
               <strong id="kpi-you-owe" class="kpi-value mono negative">$0.00</strong>
-              <span class="kpi-sub">Settle via FPS / PayMe</span>
             </article>
             <article class="kpi-card">
-              <span class="kpi-label">Total Logged Spend</span>
+              <span class="kpi-label" data-i18n="kpi_total_spend">Total Spend</span>
               <strong id="kpi-total-spend" class="kpi-value mono">$0.00</strong>
-              <span id="kpi-fx-stamp" class="kpi-sub">Live FX synced</span>
+              <span id="kpi-fx-stamp" class="kpi-sub hidden"></span>
             </article>
           </div>
 
           <article class="panel">
             <div class="panel-header">
-              <div>
-                <h2>Who You Owe &amp; Who Owes You</h2>
-                <p class="panel-sub">Account-to-account balances broken down by group (with group preferred names) &amp; 1-on-1</p>
-              </div>
+              <h2 class="tip-title" tabindex="0" data-tip-key="tip_balances" data-i18n="sec_balances">Balances</h2>
               <div class="segmented" role="group" aria-label="Overview grouping">
-                <button type="button" id="btn-ov-by-friend" class="seg-btn active">By Friend</button>
-                <button type="button" id="btn-ov-by-group" class="seg-btn">By Group</button>
+                <button type="button" id="btn-ov-by-friend" class="seg-btn active" data-i18n="seg_by_friend">By Friend</button>
+                <button type="button" id="btn-ov-by-group" class="seg-btn" data-i18n="seg_by_group">By Group</button>
               </div>
             </div>
             <div id="overview-balances-list" class="account-balance-grid"></div>
@@ -276,11 +281,8 @@
 
           <article class="panel">
             <div class="panel-header">
-              <div>
-                <h2>Recent Transactions</h2>
-                <p class="panel-sub">Per-transaction Pending / Settled status with locked HKD FX snapshots</p>
-              </div>
-              <button type="button" id="btn-view-all-expenses" class="text-btn">View all expenses →</button>
+              <h2 class="tip-title" tabindex="0" data-tip-key="tip_recent" data-i18n="sec_recent">Recent Expenses</h2>
+              <button type="button" id="btn-view-all-expenses" class="text-btn" data-i18n="btn_view_all">View all →</button>
             </div>
             <div id="recent-expenses-list" class="ledger-list"></div>
           </article>
@@ -298,54 +300,51 @@
                 <p id="grp-detail-desc" class="panel-sub"></p>
               </div>
               <div class="group-code-box">
-                <span class="mini-label">Group Join Code</span>
+                <span class="mini-label" data-i18n="grp_code_label">Join Code</span>
                 <div class="group-code-actions">
                   <code id="grp-detail-code" class="group-code-pill mono"></code>
-                  <button type="button" id="btn-copy-group-code" class="btn btn-secondary btn-sm">Copy</button>
-                  <button type="button" id="btn-rotate-group-code" class="btn btn-secondary btn-sm hidden">Rotate</button>
+                  <button type="button" id="btn-copy-group-code" class="btn btn-secondary btn-sm" data-i18n="btn_copy">Copy</button>
+                  <button type="button" id="btn-rotate-group-code" class="btn btn-secondary btn-sm hidden" data-i18n="btn_rotate">Rotate</button>
                 </div>
               </div>
             </div>
 
             <div class="group-members-bar">
               <div class="group-members-left">
-                <span class="mini-label">Members &amp; Preferred Names in This Group</span>
+                <span class="mini-label" data-i18n="grp_members_label">Members</span>
                 <div id="grp-detail-members" class="member-chip-list"></div>
               </div>
               <div class="group-members-actions">
-                <button type="button" id="btn-edit-my-nickname" class="btn btn-secondary btn-sm">Edit My Nickname</button>
-                <button type="button" id="btn-leave-group" class="btn btn-danger-ghost">Leave Group</button>
+                <button type="button" id="btn-edit-my-nickname" class="btn btn-secondary btn-sm" data-i18n="btn_edit_nickname">Edit Nickname</button>
+                <button type="button" id="btn-leave-group" class="btn btn-danger-ghost" data-i18n="btn_leave_group">Leave Group</button>
               </div>
             </div>
           </article>
 
           <div class="kpi-strip group-kpi-strip" aria-label="Group spending summary">
             <article class="kpi-card">
-              <span class="kpi-label">Group Total Spend</span>
-              <strong id="grp-kpi-total" class="kpi-value mono">HK$0.00</strong>
-              <span class="kpi-sub">All logged items in group</span>
+              <span class="kpi-label" data-i18n="grp_kpi_total">Group Total</span>
+              <strong id="grp-kpi-total" class="kpi-value mono">$0.00</strong>
             </article>
             <article class="kpi-card">
-              <span class="kpi-label">You Paid</span>
-              <strong id="grp-kpi-paid" class="kpi-value mono">HK$0.00</strong>
-              <span class="kpi-sub">Out-of-pocket in group</span>
+              <span class="kpi-label" data-i18n="grp_kpi_paid">You Paid</span>
+              <strong id="grp-kpi-paid" class="kpi-value mono">$0.00</strong>
             </article>
             <article class="kpi-card">
-              <span class="kpi-label">Your Share</span>
-              <strong id="grp-kpi-share" class="kpi-value mono">HK$0.00</strong>
-              <span class="kpi-sub">Your total portion</span>
+              <span class="kpi-label" data-i18n="grp_kpi_share">Your Share</span>
+              <strong id="grp-kpi-share" class="kpi-value mono">$0.00</strong>
             </article>
             <article class="kpi-card">
-              <span class="kpi-label">Your Net in Group</span>
-              <strong id="grp-kpi-net" class="kpi-value mono">HK$0.00</strong>
-              <span id="grp-kpi-net-note" class="kpi-sub">Pending group balance</span>
+              <span class="kpi-label" data-i18n="grp_kpi_net">Your Net</span>
+              <strong id="grp-kpi-net" class="kpi-value mono">$0.00</strong>
+              <span id="grp-kpi-net-note" class="kpi-sub hidden"></span>
             </article>
           </div>
 
           <article class="panel">
             <div class="panel-header">
               <div>
-                <h2>Group Expenses</h2>
+                <h2 class="tip-title" tabindex="0" data-tip-key="tip_group_expenses" data-i18n="sec_group_expenses">Group Expenses</h2>
                 <p id="grp-expenses-summary" class="panel-sub"></p>
               </div>
             </div>
@@ -353,7 +352,7 @@
           </article>
         </section>
 
-        <!-- VIEW 3: FRIEND DETAIL VIEW (1-ON-1 + SHARED GROUP BREAKDOWN) -->
+        <!-- VIEW 3: FRIEND DETAIL VIEW -->
         <section id="view-friend" class="view-section hidden">
           <article class="panel friend-banner-panel">
             <div class="friend-banner-row">
@@ -366,11 +365,11 @@
               </div>
               <div class="friend-banner-right">
                 <div class="friend-net-box">
-                  <span class="mini-label">Account-to-Account Net</span>
-                  <strong id="frd-detail-net" class="mono">HK$0.00</strong>
+                  <span class="mini-label" data-i18n="frd_net_label">Account Net</span>
+                  <strong id="frd-detail-net" class="mono">$0.00</strong>
                 </div>
-                <button type="button" id="btn-friend-settle" class="btn btn-primary btn-sm">Settle Up</button>
-                <button type="button" id="btn-friend-add-exp" class="btn btn-secondary btn-sm">+ 1-on-1 Expense</button>
+                <button type="button" id="btn-friend-settle" class="btn btn-primary btn-sm" data-i18n="btn_settle_up">Settle Up</button>
+                <button type="button" id="btn-friend-add-exp" class="btn btn-secondary btn-sm" data-i18n="btn_1on1_expense">+ 1-on-1</button>
               </div>
             </div>
             <div id="frd-context-breakdown" class="context-breakdown-row"></div>
@@ -378,20 +377,14 @@
 
           <article class="panel">
             <div class="panel-header">
-              <div>
-                <h2>1-on-1 Expenses &amp; Shared Transactions</h2>
-                <p class="panel-sub">All pending &amp; settled items between your two accounts</p>
-              </div>
+              <h2 class="tip-title" tabindex="0" data-tip-key="tip_recent" data-i18n="sec_shared_expenses">Shared Expenses</h2>
             </div>
             <div id="frd-expenses-list" class="ledger-list"></div>
           </article>
 
           <article class="panel">
             <div class="panel-header">
-              <div>
-                <h2>Settlement History with This Friend</h2>
-                <p class="panel-sub">Net settlements &amp; selected transaction settlements (undoable anytime)</p>
-              </div>
+              <h2 class="tip-title" tabindex="0" data-tip-key="tip_settlements" data-i18n="sec_settlement_history">Settlement History</h2>
             </div>
             <div id="frd-settlements-list" class="ledger-list"></div>
           </article>
@@ -402,29 +395,29 @@
           <div class="filter-bar">
             <div class="search-wrap">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <input type="search" id="expense-search" placeholder="Search description, friend, nickname, or encrypted note…">
+              <input type="search" id="expense-search" placeholder="Search expenses, friends, notes…" data-i18n-ph="search_ph">
             </div>
             <select id="expense-category-filter" class="filter-select">
-              <option value="all">All Categories</option>
-              <option value="none">No Category</option>
-              <option value="dining">Dining &amp; Drinks</option>
-              <option value="stay">Flights &amp; Stay</option>
-              <option value="transport">Transport</option>
-              <option value="entertainment">Entertainment</option>
-              <option value="groceries">Groceries</option>
-              <option value="shopping">Shopping</option>
-              <option value="utilities">Utilities</option>
-              <option value="other">Other</option>
+              <option value="all" data-i18n="filter_all_cats">All Categories</option>
+              <option value="none" data-i18n="filter_no_cat">No Category</option>
+              <option value="dining" data-i18n="cat_dining">Dining &amp; Drinks</option>
+              <option value="stay" data-i18n="cat_stay">Flights &amp; Stay</option>
+              <option value="transport" data-i18n="cat_transport">Transport</option>
+              <option value="entertainment" data-i18n="cat_entertainment">Entertainment</option>
+              <option value="groceries" data-i18n="cat_groceries">Groceries</option>
+              <option value="shopping" data-i18n="cat_shopping">Shopping</option>
+              <option value="utilities" data-i18n="cat_utilities">Utilities</option>
+              <option value="other" data-i18n="cat_other">Other</option>
             </select>
             <select id="expense-currency-filter" class="filter-select mono">
-              <option value="all">All Currencies</option>
+              <option value="all" data-i18n="filter_all_cur">All Currencies</option>
             </select>
           </div>
 
           <article class="panel">
             <div class="panel-header">
               <div>
-                <h2>All Your Expenses</h2>
+                <h2 class="tip-title" tabindex="0" data-tip-key="tip_expenses" data-i18n="sec_all_expenses">All Expenses</h2>
                 <p id="expenses-table-summary" class="panel-sub"></p>
               </div>
             </div>
@@ -433,10 +426,7 @@
 
           <article class="panel">
             <div class="panel-header">
-              <div>
-                <h2>Your Settlement History</h2>
-                <p class="panel-sub">Net &amp; selected transaction settlements (click Undo to reopen linked splits)</p>
-              </div>
+              <h2 class="tip-title" tabindex="0" data-tip-key="tip_settlements" data-i18n="sec_your_settlements">Settlements</h2>
             </div>
             <div id="all-settlements-list" class="ledger-list"></div>
           </article>
@@ -448,100 +438,74 @@
             <article class="panel">
               <div class="panel-header">
                 <div>
-                  <h2>Live Exchange Rates</h2>
+                  <h2 class="tip-title" tabindex="0" data-tip-key="tip_fx" data-i18n="sec_fx_rates">Live Exchange Rates</h2>
                   <p id="fx-meta-line" class="panel-sub"></p>
                 </div>
-                <button type="button" id="btn-refresh-fx" class="btn btn-secondary hidden">Refresh Rates Now</button>
+                <button type="button" id="btn-refresh-fx" class="btn btn-secondary btn-sm hidden" data-i18n="btn_refresh_fx">Refresh Now</button>
               </div>
               <div id="fx-rates-grid" class="fx-grid"></div>
             </article>
 
             <article class="panel">
               <div class="panel-header">
-                <div>
-                  <h2>Quick Currency Converter</h2>
-                  <p class="panel-sub">Uses live 30-minute rate table</p>
-                </div>
+                <h2 class="tip-title" tabindex="0" data-tip-key="tip_converter" data-i18n="sec_converter">Quick Converter</h2>
               </div>
               <div class="converter-box">
                 <div class="form-row-2">
                   <div class="form-group">
-                    <label for="conv-amount">Amount</label>
+                    <label for="conv-amount" data-i18n="lbl_amount">Amount</label>
                     <input type="number" id="conv-amount" value="10000" min="0" step="any" class="mono">
                   </div>
                   <div class="form-group">
-                    <label for="conv-from">From Currency</label>
+                    <label for="conv-from" data-i18n="lbl_from_cur">From Currency</label>
                     <select id="conv-from" class="mono"></select>
                   </div>
                 </div>
                 <div class="converter-result">
-                  <span class="converter-label">Locked HKD Equivalent</span>
+                  <span class="converter-label" data-i18n="lbl_hkd_equiv">HKD Equivalent</span>
                   <strong id="conv-output" class="mono">$0.00</strong>
                   <span id="conv-rate-detail" class="converter-rate mono"></span>
                 </div>
-                <p class="helper-text">
-                  Rates auto-refresh server-side every 30 minutes (with a daily cron fallback at <span class="mono">/api/cron/refresh-fx</span>). Historical expenses keep their locked creation-time FX rate.
-                </p>
               </div>
             </article>
           </div>
         </section>
 
-        <!-- VIEW 6: ADMIN & SECURITY (STRICTLY ADMIN-ONLY, INCLUDES AUDIT LOG) -->
+        <!-- VIEW 6: ADMIN & SECURITY (STRICTLY ADMIN-ONLY) -->
         <section id="view-admin" class="view-section hidden">
           <div class="admin-grid">
             <article class="panel">
               <div class="panel-header">
-                <div>
-                  <h2>Access &amp; Backup Controls</h2>
-                  <p class="panel-sub">Visible only to the global Admin (first registered account)</p>
-                </div>
-                <span id="admin-lock-badge" class="status-pill">Registration Open</span>
+                <h2 class="tip-title" tabindex="0" data-tip-key="tip_admin" data-i18n="sec_admin_access">Access &amp; Backups</h2>
+                <span id="admin-lock-badge" class="status-pill">Sign-Ups Open</span>
               </div>
 
               <div class="admin-action-row" style="margin-bottom:14px">
-                <button type="button" id="btn-toggle-lock" class="btn btn-secondary">Lock New Sign-Ups</button>
+                <button type="button" id="btn-toggle-lock" class="btn btn-secondary" data-i18n="btn_lock_reg">Lock Sign-Ups</button>
               </div>
 
               <div class="sidebar-divider"></div>
 
               <div class="backup-row">
-                <div>
-                  <strong>Full Ledger Backups</strong>
-                  <p class="panel-sub">Formula-injection safe CSV or JSON export</p>
-                </div>
                 <div class="backup-actions">
-                  <a id="btn-export-csv" href="/api/admin/export?format=csv" class="btn btn-secondary" download>Export CSV</a>
-                  <a id="btn-export-json" href="/api/admin/export?format=json" class="btn btn-secondary" download>Export JSON</a>
+                  <a id="btn-export-csv" href="/api/admin/export?format=csv" class="btn btn-secondary" download data-i18n="btn_export_csv">Export CSV</a>
+                  <a id="btn-export-json" href="/api/admin/export?format=json" class="btn btn-secondary" download data-i18n="btn_export_json">Export JSON</a>
                 </div>
               </div>
             </article>
 
             <article class="panel">
               <div class="panel-header">
-                <div>
-                  <h2>Security &amp; Encryption Posture</h2>
-                  <p class="panel-sub">Defense-in-depth protections built into SplitSquad v3</p>
-                </div>
+                <h2 data-i18n="sec_admin_security">Security Posture</h2>
               </div>
               <ul id="security-checklist" class="security-list"></ul>
-
-              <div class="phase2-card">
-                <div class="phase2-head">
-                  <span class="phase2-tag">Phase 2 Roadmap</span>
-                  <strong>Discord Bot &amp; Mobile Web Push Notifications</strong>
-                </div>
-                <p>
-                  Saving an expense is wired for Phase 2 notification dispatch: private Discord channel embeds, targeted user DMs, and mobile web push alerts using AES-256-GCM encrypted endpoints already prepared in PostgreSQL.
-                </p>
-              </div>
             </article>
           </div>
 
           <article class="panel">
             <div class="panel-header">
               <div>
-                <h2>Registered Accounts &amp; Password Reset</h2>
+                <h2 data-i18n="sec_admin_accounts">Accounts</h2>
                 <p id="member-roster-summary" class="panel-sub"></p>
               </div>
             </div>
@@ -549,13 +513,13 @@
               <table class="roster-table">
                 <thead>
                   <tr>
-                    <th>Master Name &amp; ID</th>
-                    <th>Auth Method</th>
+                    <th>Name &amp; ID</th>
+                    <th>Auth</th>
                     <th>Role</th>
                     <th>Logins</th>
                     <th>Last Sign-In</th>
                     <th>Status</th>
-                    <th>Admin Actions</th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody id="roster-tbody"></tbody>
@@ -565,10 +529,7 @@
 
           <article class="panel">
             <div class="panel-header">
-              <div>
-                <h2>Immutable Activity Audit Log</h2>
-                <p class="panel-sub">Every sign-in, group join, nickname edit, expense, settlement, and admin action</p>
-              </div>
+              <h2 data-i18n="sec_admin_audit">Audit Log</h2>
             </div>
             <div id="audit-log-list" class="audit-list"></div>
           </article>
@@ -576,50 +537,64 @@
       </main>
     </div>
 
-    <!-- Mobile Bottom Navigation Bar (Splitwise Mobile Ergonomics) -->
+    <!-- Pinned Mobile Bottom Navigation Bar (stays pinned; only modals hover on top) -->
     <nav class="mobile-bottom-nav" aria-label="Mobile quick navigation">
       <button type="button" class="mob-nav-btn active" data-mob-view="overview" id="mob-nav-overview">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
-        <span>Overview</span>
+        <span data-i18n="nav_overview">Overview</span>
       </button>
       <button type="button" class="mob-nav-btn" data-mob-view="expenses" id="mob-nav-expenses">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16M4 12h16M4 19h10"/></svg>
-        <span>Expenses</span>
+        <span data-i18n="nav_expenses">Expenses</span>
       </button>
       <button type="button" class="mob-nav-btn mob-nav-add" id="mob-nav-add" aria-label="Add Expense">
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>
-        <span>Add</span>
+        <span data-i18n="nav_add_mob">Add</span>
       </button>
       <button type="button" class="mob-nav-btn" data-mob-view="fx" id="mob-nav-fx">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/></svg>
-        <span>FX</span>
+        <span data-i18n="nav_fx">FX</span>
       </button>
       <button type="button" class="mob-nav-btn" id="mob-nav-groups" aria-label="Open groups and friends">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-        <span>Groups</span>
+        <span data-i18n="nav_groups_mob">Groups</span>
       </button>
     </nav>
   </div>
 
   <!-- ======================================================================
-       MODAL 1: 1-STEP CONFIRM MASTER DISPLAY NAME (First-Time Onboarding)
+       MODAL 1: 1-STEP ACCOUNT SETUP (Master Name + Language + Theme)
        ====================================================================== -->
   <div id="modal-confirm-name" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-confirm-name-title">
     <div class="modal-card">
       <div class="modal-header">
-        <h2 id="modal-confirm-name-title">Confirm Your Master Display Name</h2>
+        <h2 id="modal-confirm-name-title" class="tip-title" tabindex="0" data-tip-key="tip_confirm_name" data-i18n="modal_confirm_title">Set Up Your Account</h2>
       </div>
       <form id="form-confirm-name" class="modal-body">
-        <p class="panel-sub" style="margin-bottom:14px">
-          This is your account's Master Name (shown at the bottom-left and in Friend search). Inside each group, you can still choose a different preferred nickname (like "Harry", "LamLam", or "H").
-        </p>
         <div class="form-group">
-          <label for="confirm-display-name">Master Display Name</label>
+          <label for="confirm-display-name" data-i18n="lbl_master_name">Display Name</label>
           <input type="text" id="confirm-display-name" placeholder="e.g. Harry Lam" required maxlength="60">
+        </div>
+        <div class="confirm-pref-grid">
+          <div class="confirm-pref-row">
+            <span class="pref-label" data-i18n="pref_lang">Language</span>
+            <div class="theme-segmented" id="confirm-lang-group" role="group" aria-label="Language">
+              <button type="button" class="theme-btn active" data-lang-choice="en">EN</button>
+              <button type="button" class="theme-btn" data-lang-choice="zh-HK">繁中</button>
+            </div>
+          </div>
+          <div class="confirm-pref-row">
+            <span class="pref-label" data-i18n="pref_theme">Theme</span>
+            <div class="theme-segmented" id="confirm-theme-group" role="group" aria-label="Color theme">
+              <button type="button" class="theme-btn active" data-theme-choice="system" data-i18n="theme_system">Auto</button>
+              <button type="button" class="theme-btn" data-theme-choice="light" data-i18n="theme_light">Light</button>
+              <button type="button" class="theme-btn" data-theme-choice="dark" data-i18n="theme_dark">Dark</button>
+            </div>
+          </div>
         </div>
         <p id="confirm-name-error" class="inline-error hidden" role="alert"></p>
         <div class="modal-footer">
-          <button type="submit" id="btn-submit-confirm-name" class="btn btn-primary btn-full">Save &amp; Enter Dashboard</button>
+          <button type="submit" id="btn-submit-confirm-name" class="btn btn-primary btn-full" data-i18n="btn_save_enter">Save &amp; Continue</button>
         </div>
       </form>
     </div>
@@ -631,28 +606,28 @@
   <div id="modal-profile" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-profile-title">
     <div class="modal-card">
       <div class="modal-header">
-        <h2 id="modal-profile-title">Account Profile</h2>
+        <h2 id="modal-profile-title" data-i18n="modal_profile_title">Profile</h2>
         <button type="button" class="icon-btn modal-close" data-close="modal-profile" aria-label="Close">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
       </div>
       <form id="form-profile" class="modal-body">
         <div class="form-group">
-          <label>Permanent User ID</label>
+          <label data-i18n="lbl_uid">User ID</label>
           <input type="text" id="profile-uid" readonly class="mono">
         </div>
         <div class="form-group">
-          <label for="profile-display-name">Master Display Name</label>
+          <label for="profile-display-name" data-i18n="lbl_master_name">Display Name</label>
           <input type="text" id="profile-display-name" required maxlength="60">
         </div>
         <div class="form-group">
-          <label for="profile-google-email">Linked Google Email <span class="label-hint">(optional)</span></label>
+          <label for="profile-google-email" data-i18n="lbl_linked_google">Google Email (optional)</label>
           <input type="email" id="profile-google-email" placeholder="your.name@gmail.com">
         </div>
         <p id="profile-form-error" class="inline-error hidden" role="alert"></p>
         <div class="modal-footer">
-          <button type="button" class="btn btn-secondary modal-close" data-close="modal-profile">Cancel</button>
-          <button type="submit" id="btn-submit-profile" class="btn btn-primary">Save Profile</button>
+          <button type="button" class="btn btn-secondary modal-close" data-close="modal-profile" data-i18n="btn_cancel">Cancel</button>
+          <button type="submit" id="btn-submit-profile" class="btn btn-primary" data-i18n="btn_save_profile">Save</button>
         </div>
       </form>
     </div>
@@ -664,52 +639,51 @@
   <div id="modal-group" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-group-title">
     <div class="modal-card">
       <div class="modal-header">
-        <h2 id="modal-group-title">Create or Join a Group</h2>
+        <h2 id="modal-group-title" data-i18n="modal_group_title">Create or Join Group</h2>
         <button type="button" class="icon-btn modal-close" data-close="modal-group" aria-label="Close">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
       </div>
       <div class="modal-body">
         <div class="auth-tabs" role="tablist">
-          <button type="button" id="tab-group-create" class="auth-tab active">Create New Group</button>
-          <button type="button" id="tab-group-join" class="auth-tab">Join with Code</button>
+          <button type="button" id="tab-group-create" class="auth-tab active" data-i18n="tab_create_group">Create</button>
+          <button type="button" id="tab-group-join" class="auth-tab" data-i18n="tab_join_group">Join with Code</button>
         </div>
 
         <!-- Create New Group Form -->
         <form id="form-new-group">
           <div class="form-group">
-            <label for="grp-name">Group Name</label>
-            <input type="text" id="grp-name" placeholder="e.g. Osaka Cherry Blossom Trip" required maxlength="80">
+            <label for="grp-name" data-i18n="lbl_group_name">Group Name</label>
+            <input type="text" id="grp-name" placeholder="e.g. Osaka Trip" required maxlength="80">
           </div>
           <div class="form-group">
-            <label for="grp-desc">Description <span class="label-hint">(optional)</span></label>
-            <input type="text" id="grp-desc" placeholder="Flights, ramen, hotels & trains" maxlength="160">
+            <label for="grp-desc" data-i18n="lbl_group_desc">Description (optional)</label>
+            <input type="text" id="grp-desc" placeholder="Flights, ramen, hotels" maxlength="160">
           </div>
           <div class="form-row-2">
             <div class="form-group">
-              <label for="grp-currency">Default Currency</label>
+              <label for="grp-currency" data-i18n="lbl_default_cur">Default Currency</label>
               <select id="grp-currency" class="mono"></select>
             </div>
             <div class="form-group">
-              <label for="grp-create-nickname">Your Preferred Name Here</label>
+              <label for="grp-create-nickname" data-i18n="lbl_my_nickname">Your Nickname Here</label>
               <input type="text" id="grp-create-nickname" placeholder="e.g. Harry or H" required maxlength="40">
             </div>
           </div>
-          <p class="helper-text" style="margin-bottom:10px">A unique shareable Group Code will be generated automatically so you can invite friends.</p>
           <p id="grp-create-error" class="inline-error hidden" role="alert"></p>
           <div class="modal-footer">
-            <button type="button" class="btn btn-secondary modal-close" data-close="modal-group">Cancel</button>
-            <button type="submit" id="btn-submit-group" class="btn btn-primary">Create Group</button>
+            <button type="button" class="btn btn-secondary modal-close" data-close="modal-group" data-i18n="btn_cancel">Cancel</button>
+            <button type="submit" id="btn-submit-group" class="btn btn-primary" data-i18n="btn_create_group">Create Group</button>
           </div>
         </form>
 
         <!-- Join Group with Code Form -->
         <form id="form-join-group" class="hidden">
           <div class="form-group">
-            <label for="join-group-code">Group Code</label>
+            <label for="join-group-code" data-i18n="lbl_group_code">Group Code</label>
             <div class="invite-copy-row">
               <input type="text" id="join-group-code" placeholder="e.g. TOKYO-7K2M" required class="mono" autocomplete="off">
-              <button type="button" id="btn-verify-group-code" class="btn btn-secondary">Verify</button>
+              <button type="button" id="btn-verify-group-code" class="btn btn-secondary" data-i18n="btn_verify">Verify</button>
             </div>
           </div>
 
@@ -719,15 +693,14 @@
           </div>
 
           <div id="join-nickname-wrap" class="form-group hidden">
-            <label for="join-group-nickname">Your Preferred Name in This Group</label>
+            <label for="join-group-nickname" data-i18n="lbl_my_nickname">Your Nickname Here</label>
             <input type="text" id="join-group-nickname" placeholder="e.g. LamLam" required maxlength="40">
-            <span class="helper-text">Must be unique within this group; payers will see this name when splitting expenses.</span>
           </div>
 
           <p id="grp-join-error" class="inline-error hidden" role="alert"></p>
           <div class="modal-footer">
-            <button type="button" class="btn btn-secondary modal-close" data-close="modal-group">Cancel</button>
-            <button type="submit" id="btn-submit-join-group" class="btn btn-primary" disabled>Join Group</button>
+            <button type="button" class="btn btn-secondary modal-close" data-close="modal-group" data-i18n="btn_cancel">Cancel</button>
+            <button type="submit" id="btn-submit-join-group" class="btn btn-primary" disabled data-i18n="btn_join_group">Join Group</button>
           </div>
         </form>
       </div>
@@ -740,7 +713,7 @@
   <div id="modal-expense" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-expense-title">
     <div class="modal-card modal-lg">
       <div class="modal-header">
-        <h2 id="modal-expense-title">Add Expense</h2>
+        <h2 id="modal-expense-title" data-i18n="modal_add_expense">Add Expense</h2>
         <button type="button" class="icon-btn modal-close" data-close="modal-expense" aria-label="Close">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
@@ -748,39 +721,39 @@
       <form id="form-add-expense" class="modal-body">
         <!-- Group vs Friend Toggle -->
         <div class="exp-mode-bar">
-          <span class="mini-label">Split Target</span>
+          <span class="mini-label" data-i18n="lbl_split_target">Target</span>
           <div class="segmented" role="group" aria-label="Expense target type">
-            <button type="button" id="btn-exp-target-group" class="seg-btn active">Group</button>
-            <button type="button" id="btn-exp-target-friend" class="seg-btn">Friend (1-on-1)</button>
+            <button type="button" id="btn-exp-target-group" class="seg-btn active" data-i18n="seg_group">Group</button>
+            <button type="button" id="btn-exp-target-friend" class="seg-btn" data-i18n="seg_friend">1-on-1</button>
           </div>
         </div>
 
         <div class="form-row-2">
           <div class="form-group">
-            <label for="exp-desc">Description</label>
+            <label for="exp-desc" data-i18n="lbl_desc">Description</label>
             <input type="text" id="exp-desc" placeholder="e.g. Causeway Bay Hotpot" required maxlength="140">
           </div>
           <div class="form-group" id="exp-group-field">
-            <label for="exp-group">Group</label>
+            <label for="exp-group" data-i18n="lbl_group">Group</label>
             <select id="exp-group"></select>
           </div>
           <div class="form-group hidden" id="exp-friend-indicator-field">
-            <label>Selected Friend</label>
+            <label data-i18n="lbl_selected_friend">Friend</label>
             <input type="text" id="exp-selected-friend-label" readonly placeholder="Choose one friend below">
           </div>
         </div>
 
         <div class="form-row-3">
           <div class="form-group">
-            <label for="exp-amount">Amount</label>
+            <label for="exp-amount" data-i18n="lbl_amount">Amount</label>
             <input type="number" id="exp-amount" placeholder="0.00" step="0.01" min="0.01" required class="mono">
           </div>
           <div class="form-group">
-            <label for="exp-currency">Currency</label>
+            <label for="exp-currency" data-i18n="lbl_currency">Currency</label>
             <select id="exp-currency" class="mono"></select>
           </div>
           <div class="form-group">
-            <label for="exp-date">Date</label>
+            <label for="exp-date" data-i18n="lbl_date">Date</label>
             <input type="date" id="exp-date" required class="mono">
           </div>
         </div>
@@ -789,21 +762,21 @@
 
         <div class="form-row-2">
           <div class="form-group">
-            <label for="exp-paid-by">Paid By</label>
+            <label for="exp-paid-by" data-i18n="lbl_paid_by">Paid by</label>
             <select id="exp-paid-by"></select>
           </div>
           <div class="form-group">
-            <label for="exp-category">Category <span class="label-hint">(optional)</span></label>
+            <label for="exp-category" data-i18n="lbl_category">Category (optional)</label>
             <select id="exp-category">
-              <option value="">None</option>
-              <option value="dining">Dining &amp; Drinks</option>
-              <option value="stay">Flights &amp; Stay</option>
-              <option value="transport">Transport</option>
-              <option value="entertainment">Entertainment</option>
-              <option value="groceries">Groceries</option>
-              <option value="shopping">Shopping</option>
-              <option value="utilities">Utilities</option>
-              <option value="other">Other</option>
+              <option value="" data-i18n="cat_">None</option>
+              <option value="dining" data-i18n="cat_dining">Dining &amp; Drinks</option>
+              <option value="stay" data-i18n="cat_stay">Flights &amp; Stay</option>
+              <option value="transport" data-i18n="cat_transport">Transport</option>
+              <option value="entertainment" data-i18n="cat_entertainment">Entertainment</option>
+              <option value="groceries" data-i18n="cat_groceries">Groceries</option>
+              <option value="shopping" data-i18n="cat_shopping">Shopping</option>
+              <option value="utilities" data-i18n="cat_utilities">Utilities</option>
+              <option value="other" data-i18n="cat_other">Other</option>
             </select>
           </div>
         </div>
@@ -811,10 +784,9 @@
         <!-- Friend Searchable Picker (Shown ONLY when Friend 1-on-1 toggle is active) -->
         <div id="exp-friend-picker-box" class="friend-picker-box hidden">
           <div class="friend-picker-head">
-            <label for="exp-friend-search">Select One Friend</label>
-            <span class="label-hint">Search by master name or group nickname</span>
+            <label for="exp-friend-search" data-i18n="lbl_select_friend">Pick Friend</label>
           </div>
-          <input type="search" id="exp-friend-search" class="friend-search-input" placeholder="Type name or group nickname (e.g. LamLam, Chloe)…">
+          <input type="search" id="exp-friend-search" class="friend-search-input" placeholder="e.g. LamLam, Chloe…">
           <div id="exp-friend-picker-list" class="friend-picker-list"></div>
         </div>
 
@@ -822,17 +794,17 @@
         <div class="split-builder">
           <div class="split-builder-head">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <label id="split-builder-label">Split Method</label>
+              <label id="split-builder-label" data-i18n="lbl_split_method">Split</label>
               <div class="split-quick-actions">
-                <button type="button" id="btn-split-all" class="mini-pill-btn">All</button>
-                <button type="button" id="btn-split-only-me" class="mini-pill-btn">Only Me</button>
+                <button type="button" id="btn-split-all" class="mini-pill-btn" data-i18n="btn_all">All</button>
+                <button type="button" id="btn-split-only-me" class="mini-pill-btn" data-i18n="btn_only_me">Only Me</button>
               </div>
             </div>
             <div class="segmented" id="split-type-tabs" role="group" aria-label="Split method">
-              <button type="button" class="seg-btn active" data-split="equal">Equal</button>
-              <button type="button" class="seg-btn" data-split="exact">Exact</button>
-              <button type="button" class="seg-btn" data-split="percent">Percent %</button>
-              <button type="button" class="seg-btn" data-split="shares">Shares</button>
+              <button type="button" class="seg-btn active" data-split="equal" data-i18n="split_equal">Equal</button>
+              <button type="button" class="seg-btn" data-split="exact" data-i18n="split_exact">Exact</button>
+              <button type="button" class="seg-btn" data-split="percent" data-i18n="split_percent">Percent %</button>
+              <button type="button" class="seg-btn" data-split="shares" data-i18n="split_shares">Shares</button>
             </div>
           </div>
           <div id="split-participants-list" class="split-participants"></div>
@@ -840,15 +812,15 @@
         </div>
 
         <div class="form-group">
-          <label for="exp-note">Private Note <span class="label-hint">(AES-256-GCM encrypted at rest)</span></label>
-          <input type="text" id="exp-note" placeholder="Optional receipt reference or breakdown…" maxlength="500">
+          <label for="exp-note" data-i18n="lbl_private_note">Private Note</label>
+          <input type="text" id="exp-note" placeholder="Optional note…" maxlength="500">
         </div>
 
         <p id="exp-form-error" class="inline-error hidden" role="alert"></p>
 
         <div class="modal-footer">
-          <button type="button" class="btn btn-secondary modal-close" data-close="modal-expense">Cancel</button>
-          <button type="submit" id="btn-submit-expense" class="btn btn-primary">Save Expense</button>
+          <button type="button" class="btn btn-secondary modal-close" data-close="modal-expense" data-i18n="btn_cancel">Cancel</button>
+          <button type="submit" id="btn-submit-expense" class="btn btn-primary" data-i18n="btn_save_expense">Save Expense</button>
         </div>
       </form>
     </div>
@@ -860,20 +832,20 @@
   <div id="modal-settle" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-settle-title">
     <div class="modal-card modal-lg">
       <div class="modal-header">
-        <h2 id="modal-settle-title">Settle Up (Account-to-Account)</h2>
+        <h2 id="modal-settle-title" data-i18n="modal_settle_title">Settle Up</h2>
         <button type="button" class="icon-btn modal-close" data-close="modal-settle" aria-label="Close">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
       </div>
       <form id="form-settle" class="modal-body">
         <div class="form-group">
-          <label for="stl-friend">Friend</label>
+          <label for="stl-friend" data-i18n="lbl_selected_friend">Friend</label>
           <select id="stl-friend"></select>
         </div>
 
         <div class="auth-tabs" role="tablist">
-          <button type="button" id="tab-stl-net" class="auth-tab active">A: Net Balance Settlement</button>
-          <button type="button" id="tab-stl-selected" class="auth-tab">B: Selected Transactions</button>
+          <button type="button" id="tab-stl-net" class="auth-tab active" data-i18n="tab_stl_net">A: Net Balance</button>
+          <button type="button" id="tab-stl-selected" class="auth-tab" data-i18n="tab_stl_selected">B: Selected Items</button>
         </div>
 
         <!-- Mode A: Net Settlement Summary -->
@@ -882,17 +854,17 @@
         <!-- Mode B: Selected Transactions Checklist -->
         <div id="stl-panel-selected" class="hidden">
           <div class="stl-direction-row">
-            <span class="mini-label">Direction</span>
+            <span class="mini-label" data-i18n="lbl_direction">Direction</span>
             <div class="segmented" role="group">
-              <button type="button" id="btn-stl-dir-iowe" class="seg-btn active">Items I Owe Friend</button>
-              <button type="button" id="btn-stl-dir-theyowe" class="seg-btn">Items Friend Owes Me</button>
+              <button type="button" id="btn-stl-dir-iowe" class="seg-btn active" data-i18n="btn_dir_iowe">I Owe</button>
+              <button type="button" id="btn-stl-dir-theyowe" class="seg-btn" data-i18n="btn_dir_theyowe">They Owe Me</button>
             </div>
           </div>
           <div class="stl-filter-row">
             <div id="stl-context-filters" class="stl-filter-pills"></div>
             <div class="stl-bulk-actions">
-              <button type="button" id="btn-stl-select-all" class="mini-pill-btn">Select All</button>
-              <button type="button" id="btn-stl-clear-all" class="mini-pill-btn">Clear</button>
+              <button type="button" id="btn-stl-select-all" class="mini-pill-btn" data-i18n="btn_select_all">Select All</button>
+              <button type="button" id="btn-stl-clear-all" class="mini-pill-btn" data-i18n="btn_clear">Clear</button>
             </div>
           </div>
           <div id="stl-selected-list" class="stl-tx-list"></div>
@@ -901,30 +873,30 @@
 
         <div class="form-row-2" style="margin-top:14px">
           <div class="form-group">
-            <label for="stl-method">Payment Method</label>
+            <label for="stl-method" data-i18n="lbl_payment_method">Method</label>
             <select id="stl-method">
-              <option value="FPS">FPS (Faster Payment System)</option>
-              <option value="PayMe">PayMe</option>
-              <option value="AlipayHK">AlipayHK</option>
-              <option value="Bank Transfer">Bank Transfer</option>
-              <option value="Cash">Cash</option>
+              <option value="FPS" data-i18n="pay_FPS">FPS</option>
+              <option value="PayMe" data-i18n="pay_PayMe">PayMe</option>
+              <option value="AlipayHK" data-i18n="pay_AlipayHK">AlipayHK</option>
+              <option value="Bank Transfer" data-i18n="pay_Bank">Bank Transfer</option>
+              <option value="Cash" data-i18n="pay_Cash">Cash</option>
             </select>
           </div>
           <div class="form-group">
-            <label for="stl-note">Note <span class="label-hint">(encrypted)</span></label>
-            <input type="text" id="stl-note" placeholder="e.g. FPS Ref #88412" maxlength="300">
+            <label for="stl-note" data-i18n="lbl_note">Note</label>
+            <input type="text" id="stl-note" placeholder="e.g. FPS #88412" maxlength="300">
           </div>
         </div>
 
         <p id="stl-form-error" class="inline-error hidden" role="alert"></p>
         <div class="modal-footer">
-          <button type="button" class="btn btn-secondary modal-close" data-close="modal-settle">Cancel</button>
-          <button type="submit" id="btn-submit-settle" class="btn btn-primary">Confirm Settlement</button>
+          <button type="button" class="btn btn-secondary modal-close" data-close="modal-settle" data-i18n="btn_cancel">Cancel</button>
+          <button type="submit" id="btn-submit-settle" class="btn btn-primary" data-i18n="btn_confirm_settle">Confirm Settlement</button>
         </div>
       </form>
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=3.3"></script>
+  <script type="module" src="./app.js?v=3.4"></script>
 </body>
 </html>

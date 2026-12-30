@@ -519,6 +519,9 @@ export async function handleStaticApi(url, options = {}) {
     if (body.preferredTheme && ['system', 'light', 'dark'].includes(body.preferredTheme)) {
       currentUser.preferredTheme = body.preferredTheme;
     }
+    if (body.preferredLang && ['en', 'zh-HK'].includes(body.preferredLang)) {
+      currentUser.preferredLang = body.preferredLang;
+    }
     if (body.linkGoogleEmail) currentUser.email = String(body.linkGoogleEmail).trim().toLowerCase();
     saveDb(db);
     return { user: sanitizeSelf(currentUser) };

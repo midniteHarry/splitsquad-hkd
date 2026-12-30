@@ -2862,5 +2862,337 @@ button[data-busy="true"] {
   color: var(--ink-primary);
 }
 
+/* ============================================================================
+   SplitSquad v1.1 — UI Overhaul (Compact Mobile, Bilingual, Tooltips, Z-Stack)
+   ============================================================================ */
+
+/* 1. Top-Right Login Language Toggle */
+.auth-shell {
+  position: relative;
+}
+
+.auth-top-lang {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 25;
+  display: inline-flex;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 3px;
+  gap: 2px;
+  box-shadow: var(--shadow-sm);
+}
+
+/* 2. Onboarding Language & Theme Toggle Rows in #modal-confirm-name */
+.confirm-pref-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+}
+
+.confirm-pref-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* 3. Tap-to-Explain (Mobile) / Hover-to-Explain (Desktop) Section Titles */
+.tip-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: help;
+  outline: none;
+}
+
+.tip-title::after {
+  content: 'i';
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--ink-muted);
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 700;
+  font-style: normal;
+  line-height: 1;
+  flex-shrink: 0;
+  transition: background var(--transition), color var(--transition), border-color var(--transition);
+}
+
+.tip-title:hover::after,
+.tip-title:focus-visible::after {
+  background: var(--emerald-soft);
+  color: var(--emerald-ink);
+  border-color: var(--emerald);
+}
+
+.global-tip-popover {
+  position: fixed;
+  z-index: 130;
+  max-width: 280px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--ink-primary);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.45;
+  box-shadow: var(--shadow-lg);
+  pointer-events: auto;
+  animation: modalIn 120ms ease-out;
+}
+
+[data-theme="dark"] .global-tip-popover {
+  background: hsl(168, 16%, 22%);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-strong);
+}
+
+/* 4. Centered Modals Above Everything + Strict Background Scroll Lock */
+body.modal-open {
+  overflow: hidden !important;
+  overscroll-behavior: none;
+}
+
+.modal-overlay {
+  z-index: 100;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overscroll-behavior: contain;
+}
+
+.modal-card {
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+.modal-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* 5. Compact 2-Line Tap-to-Expand Expense Rows */
+.ledger-row.ledger-row-clickable {
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  padding: 2px 4px;
+  margin: -2px -4px;
+  transition: background var(--transition);
+}
+
+.ledger-row.ledger-row-clickable:hover {
+  background: var(--bg-hover);
+}
+
+.ledger-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ledger-impact-col {
+  text-align: right;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.ledger-impact-primary {
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ledger-impact-sub {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+/* 6. Mobile Layout Overhaul (<= 820px) */
+@media (max-width: 820px) {
+  /* Deduplicate Actions: hide topbar +Add Expense & redundant drawer nav links */
+  .desktop-only-btn,
+  .desktop-only-nav {
+    display: none !important;
+  }
+
+  /* Keep Settle Up visible on mobile top-right (overrides legacy <=520px rule) */
+  .topbar-actions .btn-secondary:not(.hidden) {
+    display: inline-flex !important;
+  }
+
+  .topbar {
+    padding: 12px 14px;
+    gap: 10px;
+  }
+
+  .page-title {
+    font-size: 18px;
+  }
+
+  .content-area {
+    padding: 14px 14px calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .view-section {
+    gap: 14px;
+  }
+
+  .panel {
+    padding: 15px 14px;
+    border-radius: var(--radius-md);
+  }
+
+  .panel-header {
+    margin-bottom: 12px;
+  }
+
+  /* Compact 2x2 KPI Grid — stays 2 columns even on 390px screens! */
+  .kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px;
+  }
+
+  .kpi-card {
+    padding: 11px 12px;
+    gap: 3px;
+    border-radius: var(--radius-md);
+  }
+
+  .kpi-label {
+    font-size: 10.5px;
+    letter-spacing: 0.03em;
+  }
+
+  .kpi-value {
+    font-size: 18px;
+    line-height: 1.15;
+  }
+
+  /* Permanently Pinned Mobile Bottom Bar (z-index 65) — ONLY modals (100) hover over it */
+  .mobile-bottom-nav {
+    z-index: 65;
+    height: calc(60px + env(safe-area-inset-bottom, 0px));
+    padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Mobile Drawer (z-index 60) stops cleanly RIGHT ABOVE the pinned bottom bar */
+  .sidebar-backdrop {
+    z-index: 55;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .sidebar {
+    z-index: 60;
+    top: 0;
+    left: 0;
+    bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+    height: auto;
+    max-height: none;
+    padding: 14px 12px 10px;
+  }
+
+  .sidebar-footer {
+    padding-top: 10px;
+    padding-bottom: 6px;
+    gap: 7px;
+  }
+
+  .sidebar-pref-row {
+    margin-bottom: 4px;
+  }
+
+  .toast-container {
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+    right: 12px;
+    left: 12px;
+  }
+
+  /* Compact 2-line expense rows on narrow mobile screens */
+  .ledger-item {
+    padding: 11px 2px;
+  }
+
+  .ledger-row {
+    gap: 10px;
+  }
+
+  .ledger-left {
+    gap: 9px;
+  }
+
+  .ledger-date-badge {
+    width: 34px;
+    min-width: 34px;
+    padding: 4px 2px;
+  }
+
+  .ledger-date-badge .date-day {
+    font-size: 13.5px;
+  }
+
+  .cat-badge {
+    display: none;
+  }
+
+  .ledger-title {
+    font-size: 13.5px;
+    gap: 5px;
+  }
+
+  .ledger-meta {
+    font-size: 11.5px;
+  }
+
+  .ledger-impact-primary {
+    font-size: 13px;
+  }
+
+  .ledger-impact-sub {
+    font-size: 11px;
+  }
+
+  .acct-bal-card {
+    padding: 12px 12px;
+  }
+}
+
+@media (max-width: 520px) {
+  .kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .fx-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .topbar-actions .btn-secondary:not(.hidden) {
+    display: inline-flex !important;
+  }
+}
+
+
 
 

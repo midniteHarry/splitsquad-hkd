@@ -3,11 +3,14 @@
    ============================================================================ */
 
 import { downloadStaticBackup, handleStaticApi } from './static-sandbox.js';
+import { detectDefaultLang, tr } from './i18n.js?v=3.4';
 
 const state = {
   authStatus: null,
   bootstrap: null,
   staticFallback: false,
+  lang: detectDefaultLang(),
+  themePref: 'system',
 
   // Auth gate UI state
   credMode: 'login', // 'login' | 'register'
@@ -37,17 +40,17 @@ const state = {
   stlSelectedSplitIds: new Set(),
 };
 
-const CATEGORY_LABELS = {
-  '': 'No Category',
-  dining: 'Dining & Drinks',
-  stay: 'Flights & Stay',
-  transport: 'Transport',
-  entertainment: 'Entertainment',
-  groceries: 'Groceries',
-  shopping: 'Shopping',
-  utilities: 'Utilities',
-  other: 'Other',
-};
+function t(key) {
+  return tr(state.lang, key);
+}
+
+function getCategoryLabel(cat) {
+  return t(`cat_${cat || ''}`);
+}
+
+function getSplitTypeLabel(splitType) {
+  return t(`split_${splitType || 'equal'}`);
+}
 
 const CATEGORY_ICONS = {
   '': '<path d="M4 6h16M4 12h16M4 18h10"/>',
@@ -151,6 +154,8 @@ function resetClientSession() {
   if ($('auth-password')) $('auth-password').value = '';
   if ($('expense-search')) $('expense-search').value = '';
   document.querySelectorAll('.modal-overlay').forEach((m) => m.classList.add('hidden'));
+  document.body.classList.remove('modal-open');
+  hideTipPopover();
 }
 
 async function apiFetch(url, options = {}) {
@@ -302,12 +307,140 @@ function applyTheme(pref = state.themePref || 'system') {
   } catch {
     // ignore storage errors
   }
-  const grp = $('theme-toggle-group');
-  if (grp) {
-    grp.querySelectorAll('[data-theme-choice]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.themeChoice === clean);
-    });
+  document.querySelectorAll('[data-theme-choice]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.themeChoice === clean);
+  });
+}
+
+function applyLang(lang = state.lang || detectDefaultLang(), { rerender = true } = {}) {
+  const clean = lang === 'zh-HK' ? 'zh-HK' : 'en';
+  state.lang = clean;
+  document.documentElement.lang = clean;
+  try {
+    localStorage.setItem('ss_lang', clean);
+  } catch {
+    // ignore storage errors
   }
+
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    el.textContent = t(el.dataset.i18n);
+  });
+  document.querySelectorAll('[data-i18n-ph]').forEach((el) => {
+    el.placeholder = t(el.dataset.i18nPh);
+  });
+  document.querySelectorAll('[data-lang-choice]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.langChoice === clean);
+  });
+
+  if ($('btn-cred-submit')) {
+    $('btn-cred-submit').textContent = state.credMode === 'register' ? t('auth_create_account') : t('auth_sign_in');
+  }
+
+  const allCurOpt = $('expense-currency-filter')?.querySelector('option[value="all"]');
+  if (allCurOpt) allCurOpt.textContent = t('filter_all_cur');
+
+  hideTipPopover();
+
+  if (rerender && state.bootstrap) {
+    renderAll();
+    if (!$('modal-settle')?.classList.contains('hidden')) renderSettleModalBody();
+    if (!$('modal-expense')?.classList.contains('hidden')) renderSplitParticipants();
+  }
+}
+
+let activeTipAnchor = null;
+let tipPopoverEl = null;
+
+function ensureTipPopover() {
+  if (!tipPopoverEl) {
+    tipPopoverEl = document.createElement('div');
+    tipPopoverEl.id = 'global-tip-popover';
+    tipPopoverEl.className = 'global-tip-popover hidden';
+    tipPopoverEl.setAttribute('role', 'tooltip');
+    document.body.appendChild(tipPopoverEl);
+  }
+  return tipPopoverEl;
+}
+
+function hideTipPopover() {
+  activeTipAnchor = null;
+  if (tipPopoverEl) tipPopoverEl.classList.add('hidden');
+}
+
+function showTipPopover(anchorEl) {
+  if (!anchorEl) return;
+  const key = anchorEl.dataset?.tipKey;
+  if (!key) return;
+  const text = t(key);
+  if (!text) return;
+
+  const pop = ensureTipPopover();
+  activeTipAnchor = anchorEl;
+  pop.textContent = text;
+  pop.classList.remove('hidden');
+
+  const rect = anchorEl.getBoundingClientRect();
+  const popRect = pop.getBoundingClientRect();
+  const pad = 12;
+  let left = rect.left;
+  if (left + popRect.width > window.innerWidth - pad) {
+    left = window.innerWidth - popRect.width - pad;
+  }
+  left = Math.max(pad, left);
+
+  let top = rect.bottom + 8;
+  if (top + popRect.height > window.innerHeight - pad) {
+    top = Math.max(pad, rect.top - popRect.height - 8);
+  }
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.top = `${Math.round(top)}px`;
+}
+
+function initTitleTooltips() {
+  ensureTipPopover();
+
+  // Desktop hover-to-explain
+  document.addEventListener('mouseover', (e) => {
+    const titleEl = e.target?.closest?.('.tip-title[data-tip-key]');
+    if (titleEl) showTipPopover(titleEl);
+  });
+
+  document.addEventListener('mouseout', (e) => {
+    const titleEl = e.target?.closest?.('.tip-title[data-tip-key]');
+    if (!titleEl) return;
+    if (e.relatedTarget && (titleEl.contains(e.relatedTarget) || e.relatedTarget === tipPopoverEl)) return;
+    if (activeTipAnchor === titleEl && titleEl.dataset.tipPinned !== 'true') {
+      hideTipPopover();
+    }
+  });
+
+  // Mobile tap-to-explain (and click-to-pin on desktop)
+  document.addEventListener('click', (e) => {
+    const titleEl = e.target?.closest?.('.tip-title[data-tip-key]');
+    if (titleEl) {
+      e.stopPropagation();
+      if (activeTipAnchor === titleEl && !tipPopoverEl.classList.contains('hidden') && titleEl.dataset.tipPinned === 'true') {
+        delete titleEl.dataset.tipPinned;
+        hideTipPopover();
+      } else {
+        document.querySelectorAll('.tip-title[data-tip-pinned="true"]').forEach((el) => delete el.dataset.tipPinned);
+        titleEl.dataset.tipPinned = 'true';
+        showTipPopover(titleEl);
+      }
+      return;
+    }
+    if (e.target !== tipPopoverEl) {
+      document.querySelectorAll('.tip-title[data-tip-pinned="true"]').forEach((el) => delete el.dataset.tipPinned);
+      hideTipPopover();
+    }
+  });
+
+  window.addEventListener('scroll', () => {
+    if (activeTipAnchor) {
+      delete activeTipAnchor.dataset.tipPinned;
+      hideTipPopover();
+    }
+  }, true);
 }
 
 function positionOnboardingPointer() {
@@ -567,7 +700,8 @@ async function loadApp() {
   const data = await apiFetch('/api/bootstrap');
   state.bootstrap = data;
   state.displayCurrency = data.currentUser?.preferredCurrency || 'HKD';
-  applyTheme(data.currentUser?.preferredTheme || 'system');
+  applyTheme(data.currentUser?.preferredTheme || localStorage.getItem('ss_theme') || 'system');
+  applyLang(data.currentUser?.preferredLang || detectDefaultLang(), { rerender: false });
 
   $('auth-view').classList.add('hidden');
   $('app-view').classList.remove('hidden');
@@ -587,10 +721,12 @@ async function loadApp() {
 
   renderAll();
 
-  // 1-step Master Display Name confirmation after first registration (BOTH Google & Username/PW)
+  // 1-step Master Display Name + Language + Theme confirmation after first registration
   if (data.currentUser.needsDisplayNameConfirm) {
     $('confirm-display-name').value = data.currentUser.displayName || '';
     $('confirm-name-error').classList.add('hidden');
+    applyLang(state.lang, { rerender: false });
+    applyTheme(state.themePref);
     openModal('modal-confirm-name');
     $('confirm-display-name').focus();
   }
@@ -608,7 +744,7 @@ function populateStaticSelectors() {
   $('display-currency-select').value = state.displayCurrency;
 
   $('expense-currency-filter').innerHTML =
-    '<option value="all">All Currencies</option>' +
+    `<option value="all">${escapeHtml(t('filter_all_cur'))}</option>` +
     currencies.map((c) => `<option value="${escapeHtml(c.code)}">${escapeHtml(c.code)}</option>`).join('');
 
   $('exp-currency').innerHTML = optsHtml;
@@ -649,6 +785,7 @@ function renderAll() {
   }
   $('btn-open-add-expense').disabled = !hasGroups;
   $('btn-open-settle').disabled = friends.length === 0;
+  $('btn-open-settle').classList.toggle('hidden', friends.length === 0);
   if ($('mob-nav-add')) $('mob-nav-add').disabled = !hasGroups;
 
   document.querySelectorAll('.mob-nav-btn[data-mob-view]').forEach((btn) => {
@@ -662,7 +799,7 @@ function renderAll() {
   $('sidebar-friends-count').textContent = String(friends.length);
   const friendsEl = $('sidebar-friends');
   if (friends.length === 0) {
-    friendsEl.innerHTML = '<div class="muted" style="font-size:12px;padding:4px 10px">Join a group to connect friends</div>';
+    friendsEl.innerHTML = `<div class="muted" style="font-size:12px;padding:4px 10px">${escapeHtml(t('sidebar_no_friends'))}</div>`;
   } else {
     friendsEl.innerHTML = friends
       .map((f) => {
@@ -692,7 +829,7 @@ function renderAll() {
   // Sidebar GROUPS section (BELOW FRIENDS)
   const groupsEl = $('sidebar-groups');
   if (groups.length === 0) {
-    groupsEl.innerHTML = '<div class="muted" style="font-size:12px;padding:4px 10px">No groups yet — click + New</div>';
+    groupsEl.innerHTML = `<div class="muted" style="font-size:12px;padding:4px 10px">${escapeHtml(t('sidebar_no_groups'))}</div>`;
   } else {
     groupsEl.innerHTML = groups
       .map((g) => {
@@ -704,7 +841,7 @@ function renderAll() {
             <span class="group-dot"></span>
             <span>${escapeHtml(g.name)}</span>
           </span>
-          <span class="tag-pill" title="Your preferred name in this group">${escapeHtml(myNick)}</span>
+          <span class="tag-pill">${escapeHtml(myNick)}</span>
         </button>
       `;
       })
@@ -726,27 +863,34 @@ function renderAll() {
     sec.classList.toggle('hidden', sec.id !== `view-${state.activeView}`);
   });
 
-  // Topbar headings
+  // Topbar headings & dynamic tap/hover title tooltip keys
+  const titleEl = $('page-title');
   if (state.activeView === 'overview') {
-    $('page-title').textContent = 'Overview';
-    $('page-subtitle').textContent = `Account-to-account balances across ${groups.length} group${groups.length === 1 ? '' : 's'} · Displaying in ${state.displayCurrency}`;
+    titleEl.textContent = t('nav_overview');
+    titleEl.dataset.tipKey = 'tip_overview';
+    $('page-subtitle').textContent = '';
   } else if (state.activeView === 'group') {
     const g = groups.find((x) => x.id === state.activeGroupId);
-    $('page-title').textContent = g ? g.name : 'Group';
-    $('page-subtitle').textContent = g ? `Group ledger · Your nickname: ${getDisplayNameInContext(currentUser.id, g.id)}` : '';
+    titleEl.textContent = g ? g.name : t('sec_groups');
+    titleEl.dataset.tipKey = 'tip_group_expenses';
+    $('page-subtitle').textContent = '';
   } else if (state.activeView === 'friend') {
     const f = friends.find((x) => x.id === state.activeFriendId);
-    $('page-title').textContent = f ? f.displayName : 'Friend';
-    $('page-subtitle').textContent = 'Account-to-account 1-on-1 & shared group balances';
+    titleEl.textContent = f ? f.displayName : t('sec_friends');
+    titleEl.dataset.tipKey = 'tip_balances';
+    $('page-subtitle').textContent = '';
   } else if (state.activeView === 'expenses') {
-    $('page-title').textContent = 'Expenses & Settlements';
-    $('page-subtitle').textContent = `All group & 1-on-1 transactions · Displaying in ${state.displayCurrency}`;
+    titleEl.textContent = t('nav_expenses');
+    titleEl.dataset.tipKey = 'tip_expenses';
+    $('page-subtitle').textContent = '';
   } else if (state.activeView === 'fx') {
-    $('page-title').textContent = 'Live FX Rates';
-    $('page-subtitle').textContent = 'Auto-refreshed server-side every 30 minutes';
+    titleEl.textContent = t('nav_fx');
+    titleEl.dataset.tipKey = 'tip_fx';
+    $('page-subtitle').textContent = '';
   } else if (state.activeView === 'admin') {
-    $('page-title').textContent = 'Admin & Security';
-    $('page-subtitle').textContent = 'Admin-only access controls, password reset, audit log & backups';
+    titleEl.textContent = t('nav_admin');
+    titleEl.dataset.tipKey = 'tip_admin';
+    $('page-subtitle').textContent = '';
   }
 
   renderOverview();
@@ -770,8 +914,7 @@ function renderOverview() {
   const netEl = $('kpi-net-balance');
   netEl.textContent = formatDisplayFromHkd(balances.myNetHkdCents, { signed: true });
   netEl.className = `kpi-value mono ${balances.myNetHkdCents > 0 ? 'positive' : balances.myNetHkdCents < 0 ? 'negative' : ''}`;
-  $('kpi-net-note').textContent =
-    balances.myNetHkdCents > 0 ? 'Net to collect' : balances.myNetHkdCents < 0 ? 'Net you owe' : 'All settled up';
+  $('kpi-net-note').textContent = '';
 
   $('kpi-owed-to-you').textContent =
     balances.myToCollectHkdCents > 0
@@ -782,7 +925,7 @@ function renderOverview() {
       ? formatDisplayFromHkd(-balances.myYouOweHkdCents, { signed: true })
       : formatDisplayFromHkd(0);
   $('kpi-total-spend').textContent = formatDisplayFromHkd(balances.totalSpendHkdCents);
-  $('kpi-fx-stamp').textContent = `FX synced ${formatDateTime(exchangeRates.fetchedAt)}`;
+  $('kpi-fx-stamp').textContent = `${formatDateTime(exchangeRates.fetchedAt)}`;
 
   const listEl = $('overview-balances-list');
   const openFriends = Object.values(balances.byFriend || {}).filter(
@@ -792,24 +935,19 @@ function renderOverview() {
   if (openFriends.length === 0) {
     listEl.innerHTML =
       groups.length === 0
-        ? '<div class="empty-state">Create or join a group using <strong>+ New</strong> to start tracking shared expenses.</div>'
-        : '<div class="empty-state">All balances across your groups and 1-on-1 splits are completely settled!</div>';
+        ? `<div class="empty-state">${escapeHtml(t('empty_balances_no_groups'))}</div>`
+        : `<div class="empty-state">${escapeHtml(t('empty_balances_settled'))}</div>`;
   } else if (state.overviewGrouping === 'friend') {
     openFriends.sort((a, b) => Math.abs(b.netHkdCents) - Math.abs(a.netHkdCents));
     listEl.innerHTML = openFriends
       .map((fb) => {
         const friend = friendsById[fb.friendId] || getMasterUser(fb.friendId);
         const net = fb.netHkdCents;
-        const statusCls = net > 0 ? 'positive' : net < 0 ? 'negative' : 'muted';
-        const statusText =
-          net !== 0
-            ? formatDisplayFromHkd(net, { signed: true })
-            : `${formatDisplayFromHkd(0)} (mutual offset)`;
         const badgeCls = net > 0 ? 'pos' : net < 0 ? 'neg' : 'zero';
 
         const chips = (fb.byContext || [])
           .map((ctx) => {
-            const gName = ctx.groupId ? groupsById[ctx.groupId]?.name || 'Group' : '1-on-1 Friend';
+            const gName = ctx.groupId ? groupsById[ctx.groupId]?.name || t('sec_groups') : t('label_direct_1on1');
             const nick = ctx.groupId ? getDisplayNameInContext(fb.friendId, ctx.groupId) : friend?.displayName;
             const amtCls = ctx.netHkdCents > 0 ? 'positive' : ctx.netHkdCents < 0 ? 'negative' : 'muted';
             const dir = ctx.netHkdCents !== 0 ? formatDisplayFromHkd(ctx.netHkdCents, { signed: true }) : formatDisplayFromHkd(0);
@@ -823,13 +961,12 @@ function renderOverview() {
             <div class="acct-bal-left">
               ${renderAvatarHtml(friend, 'sm')}
               <div>
-                <strong style="font-size:14.5px">${escapeHtml(friend?.displayName || 'Friend')}</strong>
-                <div class="mono ${statusCls}" style="font-size:12.5px;font-weight:600">${escapeHtml(statusText)}</div>
+                <strong style="font-size:14.5px">${escapeHtml(friend?.displayName || t('sec_friends'))}</strong>
               </div>
             </div>
             <div class="acct-bal-right">
               <span class="balance-badge ${badgeCls}">${escapeHtml(formatDisplayFromHkd(net, { signed: true }))}</span>
-              <button type="button" class="btn btn-primary btn-sm" data-settle-friend="${escapeHtml(fb.friendId)}">Settle Up</button>
+              <button type="button" class="btn btn-primary btn-sm" data-settle-friend="${escapeHtml(fb.friendId)}">${escapeHtml(t('btn_settle_up'))}</button>
             </div>
           </div>
           <div class="acct-context-chips">${chips}</div>
@@ -850,7 +987,7 @@ function renderOverview() {
 
     listEl.innerHTML = Array.from(buckets.values())
       .map((bucket) => {
-        const gName = bucket.groupId ? groupsById[bucket.groupId]?.name || 'Group' : '1-on-1 Friend Splits';
+        const gName = bucket.groupId ? groupsById[bucket.groupId]?.name || t('sec_groups') : t('label_direct_1on1');
         const myNick = bucket.groupId ? getDisplayNameInContext(currentUser.id, bucket.groupId) : currentUser.displayName;
         const rows = bucket.items
           .map((item) => {
@@ -863,12 +1000,12 @@ function renderOverview() {
                 ${renderAvatarHtml(friend, 'sm')}
                 <div>
                   <strong>${escapeHtml(nick)}</strong>
-                  <span>${escapeHtml(friend?.displayName || '')} · ${item.pendingCount} pending item${item.pendingCount === 1 ? '' : 's'}</span>
+                  <span>${escapeHtml(friend?.displayName || '')} · ${item.pendingCount}</span>
                 </div>
               </div>
               <div class="acct-bal-right">
-                <span class="balance-badge ${cls}">${item.netHkdCents > 0 ? '+' : ''}${escapeHtml(formatDisplayFromHkd(item.netHkdCents))}</span>
-                <button type="button" class="btn btn-secondary btn-sm" data-settle-friend="${escapeHtml(item.friendId)}">Settle</button>
+                <span class="balance-badge ${cls}">${escapeHtml(formatDisplayFromHkd(item.netHkdCents, { signed: true }))}</span>
+                <button type="button" class="btn btn-secondary btn-sm" data-settle-friend="${escapeHtml(item.friendId)}">${escapeHtml(t('btn_settle_inline'))}</button>
               </div>
             </div>
           `;
@@ -878,7 +1015,7 @@ function renderOverview() {
         <div class="acct-bal-card">
           <div class="acct-bal-head" style="margin-bottom:8px">
             <strong>${escapeHtml(gName)}</strong>
-            ${bucket.groupId ? `<span class="tag-pill">Your nickname: ${escapeHtml(myNick)}</span>` : '<span class="tag-pill">Direct 1-on-1</span>'}
+            ${bucket.groupId ? `<span class="tag-pill">${escapeHtml(myNick)}</span>` : `<span class="tag-pill">${escapeHtml(t('label_direct_1on1'))}</span>`}
           </div>
           ${rows}
         </div>
@@ -1048,7 +1185,7 @@ function renderExpensesView() {
 
 function renderExpenseListInto(container, list, forcedGroupId = null) {
   if (!list || list.length === 0) {
-    container.innerHTML = '<div class="empty-state">No expenses here yet. Click "+ Add Expense" to record one.</div>';
+    container.innerHTML = `<div class="empty-state">${escapeHtml(t('empty_expenses'))}</div>`;
     return;
   }
 
@@ -1074,18 +1211,18 @@ function renderExpenseListInto(container, list, forcedGroupId = null) {
         const totalLentOrig = exp.amountCents - (mySplit?.owedCents || 0);
         const totalLentHkd = exp.amountHkdCents - (mySplit?.owedHkdCents || 0);
         if (unpaidToMeHkd === 0 && totalLentHkd > 0) {
-          myImpactText = `Settled (${formatSmartAmount(totalLentOrig, exp.currency)})`;
+          myImpactText = `${t('lbl_settled_short')} (${formatSmartAmount(totalLentOrig, exp.currency)})`;
           myImpactClass = 'muted';
         } else if (unpaidToMeHkd > 0) {
           myImpactText = formatSignedImpact(unpaidToMeOrig, exp.currency, unpaidToMeHkd);
           myImpactClass = 'positive';
         } else {
-          myImpactText = 'Paid for self';
+          myImpactText = t('lbl_paid_self');
           myImpactClass = 'muted';
         }
       } else if (mySplit && mySplit.owedHkdCents > 0) {
         if (mySplit.settledBySettlementId) {
-          myImpactText = `Paid (${formatSmartAmount(mySplit.owedCents, exp.currency)})`;
+          myImpactText = `${t('lbl_paid_short')} (${formatSmartAmount(mySplit.owedCents, exp.currency)})`;
           myImpactClass = 'muted';
         } else {
           myImpactText = formatSignedImpact(-mySplit.owedCents, exp.currency, -mySplit.owedHkdCents);
@@ -1095,49 +1232,39 @@ function renderExpenseListInto(container, list, forcedGroupId = null) {
 
       const isForeign = exp.currency !== state.displayCurrency;
       const totalPrimary = formatSmartAmount(exp.amountCents, exp.currency);
-      const totalSub = isForeign
-        ? `~${formatDisplayFromHkd(exp.amountHkdCents, { forceCode: true })}`
-        : '';
-
       const isExpanded = state.expandedExpenseIds.has(exp.id);
       const hasSettledSplits = exp.splits.some((s) => s.settledBySettlementId);
       const canModify = (exp.createdBy === currentUser.id || exp.paidBy === currentUser.id || currentUser.role === 'admin') && !hasSettledSplits;
       const iconPath = CATEGORY_ICONS[exp.category || ''] || CATEGORY_ICONS[''];
       const badge = formatDateBadge(exp.expenseDate);
+      const paidByPrefix = state.lang === 'zh-HK' ? `${t('lbl_paid_by')}${payerLabel}` : `${t('lbl_paid_by')} ${payerLabel}`;
 
       return `
       <div class="ledger-item" data-expense-card="${escapeHtml(exp.id)}">
-        <div class="ledger-row">
-          <div class="ledger-left" style="cursor:pointer" data-toggle-exp="${escapeHtml(exp.id)}">
+        <div class="ledger-row ledger-row-clickable" data-toggle-exp="${escapeHtml(exp.id)}" role="button" tabindex="0" aria-expanded="${isExpanded ? 'true' : 'false'}">
+          <div class="ledger-left">
             <div class="ledger-date-badge" aria-label="${escapeHtml(formatShortDate(exp.expenseDate))}">
               <span class="date-mon">${escapeHtml(badge.mon)}</span>
               <span class="date-day mono">${escapeHtml(badge.day)}</span>
             </div>
-            <span class="cat-badge" title="${escapeHtml(CATEGORY_LABELS[exp.category || ''] || 'Expense')}">
+            <span class="cat-badge" title="${escapeHtml(getCategoryLabel(exp.category || ''))}">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">${iconPath}</svg>
             </span>
             <div class="ledger-title-wrap">
               <div class="ledger-title">
-                <span>${escapeHtml(exp.description)}</span>
-                ${grp ? `<span class="tag-pill">${escapeHtml(grp.name)}</span>` : '<span class="tag-pill">1-on-1 Friend</span>'}
-                ${exp.category ? `<span class="tag-pill">${escapeHtml(CATEGORY_LABELS[exp.category] || exp.category)}</span>` : ''}
-                ${isForeign ? `<span class="tag-pill fx mono">${escapeHtml(exp.currency)} locked</span>` : ''}
-                ${exp.noteEncrypted ? '<span class="tag-pill enc">Encrypted note</span>' : ''}
+                <span class="ledger-title-text">${escapeHtml(exp.description)}</span>
+                ${grp ? `<span class="tag-pill">${escapeHtml(grp.name)}</span>` : `<span class="tag-pill">${escapeHtml(t('label_direct_1on1'))}</span>`}
+                ${isForeign ? `<span class="tag-pill fx mono">${escapeHtml(exp.currency)}</span>` : ''}
+                ${exp.noteEncrypted ? `<span class="tag-pill enc">${escapeHtml(t('pill_enc_note'))}</span>` : ''}
               </div>
               <div class="ledger-meta">
-                Paid by <strong>${escapeHtml(payerLabel)}</strong> · ${escapeHtml(exp.splitType)} split · ${escapeHtml(formatShortDate(exp.expenseDate))}
+                <strong>${escapeHtml(paidByPrefix)}</strong> · ${escapeHtml(getSplitTypeLabel(exp.splitType))}
               </div>
             </div>
           </div>
-          <div class="ledger-right">
-            <div class="ledger-amounts">
-              <strong class="mono">${escapeHtml(totalPrimary)}</strong>
-              ${totalSub ? `<span class="mono">${escapeHtml(totalSub)}</span>` : ''}
-            </div>
-            <div class="ledger-amounts" style="min-width:136px">
-              <strong class="mono ${myImpactClass}" style="font-size:13px">${escapeHtml(myImpactText)}</strong>
-              <span><button type="button" class="text-btn" style="padding:0;font-size:11.5px" data-toggle-exp="${escapeHtml(exp.id)}">${isExpanded ? 'Hide splits' : 'View splits'}</button></span>
-            </div>
+          <div class="ledger-impact-col">
+            <strong class="mono ledger-impact-primary ${myImpactClass}">${escapeHtml(myImpactText)}</strong>
+            <span class="mono ledger-impact-sub">${escapeHtml(totalPrimary)}</span>
           </div>
         </div>
         ${
@@ -1145,14 +1272,14 @@ function renderExpenseListInto(container, list, forcedGroupId = null) {
             ? `
           <div class="ledger-splits-detail">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap">
-              <span class="muted">Locked FX: <strong class="mono">1 ${escapeHtml(exp.currency)} = HK$${Number(exp.fxRateToHkd).toFixed(5)}</strong></span>
+              <span class="muted">${escapeHtml(t('lbl_locked_fx'))}: <strong class="mono">1 ${escapeHtml(exp.currency)} = HK$${Number(exp.fxRateToHkd).toFixed(5)}</strong></span>
               <div class="ledger-detail-actions">
                 ${
                   canModify
-                    ? `<button type="button" class="btn btn-secondary btn-sm" data-edit-exp="${escapeHtml(exp.id)}">Edit</button>
-                       <button type="button" class="btn btn-danger-ghost" data-delete-exp="${escapeHtml(exp.id)}">Delete</button>`
+                    ? `<button type="button" class="btn btn-secondary btn-sm" data-edit-exp="${escapeHtml(exp.id)}">${escapeHtml(t('btn_edit'))}</button>
+                       <button type="button" class="btn btn-danger-ghost" data-delete-exp="${escapeHtml(exp.id)}">${escapeHtml(t('btn_delete'))}</button>`
                     : hasSettledSplits
-                    ? '<span class="muted" style="font-size:11.5px">Contains settled splits (undo settlement first to edit/delete)</span>'
+                    ? `<span class="muted" style="font-size:11.5px">${escapeHtml(t('lbl_settled_guard'))}</span>`
                     : ''
                 }
               </div>
@@ -1163,17 +1290,17 @@ function renderExpenseListInto(container, list, forcedGroupId = null) {
                   const name = getDisplayNameInContext(s.userId, ctxGroupId);
                   const isPayer = s.userId === exp.paidBy;
                   const pill = isPayer
-                    ? '<span class="tag-pill">Payer</span>'
+                    ? `<span class="tag-pill">${escapeHtml(t('pill_payer'))}</span>`
                     : s.settledBySettlementId
-                    ? '<span class="split-status-pill settled">Settled</span>'
-                    : '<span class="split-status-pill pending">Pending</span>';
+                    ? `<span class="split-status-pill settled">${escapeHtml(t('pill_settled'))}</span>`
+                    : `<span class="split-status-pill pending">${escapeHtml(t('pill_pending'))}</span>`;
 
                   let settleBtnHtml = '';
                   if (!isPayer && !s.settledBySettlementId && s.owedHkdCents > 0) {
                     if (s.userId === currentUser.id) {
-                      settleBtnHtml = `<button type="button" class="split-settle-btn" data-quick-settle-friend="${escapeHtml(exp.paidBy)}" data-quick-settle-dir="iowe" data-quick-settle-split="${escapeHtml(s.id)}">Settle</button>`;
+                      settleBtnHtml = `<button type="button" class="split-settle-btn" data-quick-settle-friend="${escapeHtml(exp.paidBy)}" data-quick-settle-dir="iowe" data-quick-settle-split="${escapeHtml(s.id)}">${escapeHtml(t('btn_settle_inline'))}</button>`;
                     } else if (exp.paidBy === currentUser.id) {
-                      settleBtnHtml = `<button type="button" class="split-settle-btn" data-quick-settle-friend="${escapeHtml(s.userId)}" data-quick-settle-dir="theyowe" data-quick-settle-split="${escapeHtml(s.id)}">Settle</button>`;
+                      settleBtnHtml = `<button type="button" class="split-settle-btn" data-quick-settle-friend="${escapeHtml(s.userId)}" data-quick-settle-dir="theyowe" data-quick-settle-split="${escapeHtml(s.id)}">${escapeHtml(t('btn_settle_inline'))}</button>`;
                     }
                   }
                   const splitAmt = isForeign
@@ -1183,7 +1310,7 @@ function renderExpenseListInto(container, list, forcedGroupId = null) {
                 })
                 .join('')}
             </div>
-            ${exp.note ? `<div class="encrypted-note-line"><strong>AES-256-GCM Note:</strong> ${escapeHtml(exp.note)}</div>` : ''}
+            ${exp.note ? `<div class="encrypted-note-line"><strong>${escapeHtml(t('lbl_note'))}:</strong> ${escapeHtml(exp.note)}</div>` : ''}
           </div>
         `
             : ''
@@ -1194,11 +1321,18 @@ function renderExpenseListInto(container, list, forcedGroupId = null) {
     .join('');
 
   container.querySelectorAll('[data-toggle-exp]').forEach((el) => {
-    el.addEventListener('click', () => {
+    const toggle = () => {
       const id = el.dataset.toggleExp;
       if (state.expandedExpenseIds.has(id)) state.expandedExpenseIds.delete(id);
       else state.expandedExpenseIds.add(id);
       renderAll();
+    };
+    el.addEventListener('click', toggle);
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggle();
+      }
     });
   });
 
@@ -1219,11 +1353,11 @@ function renderExpenseListInto(container, list, forcedGroupId = null) {
   container.querySelectorAll('[data-delete-exp]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (!window.confirm('Delete this expense? Balances will recalculate immediately.')) return;
-      withButtonLock(btn, 'Deleting…', async () => {
+      withButtonLock(btn, '…', async () => {
         try {
           await apiFetch(`/api/expenses/${encodeURIComponent(btn.dataset.deleteExp)}`, { method: 'DELETE' });
           state.expandedExpenseIds.delete(btn.dataset.deleteExp);
-          showToast('Expense deleted.');
+          showToast(t('toast_expense_deleted'));
           await loadApp();
         } catch (err) {
           showToast(err.message, 'error');
@@ -1235,7 +1369,7 @@ function renderExpenseListInto(container, list, forcedGroupId = null) {
 
 function renderSettlementListInto(container, list) {
   if (!list || list.length === 0) {
-    container.innerHTML = '<div class="empty-state">No settlements recorded yet.</div>';
+    container.innerHTML = `<div class="empty-state">${escapeHtml(t('empty_settlements'))}</div>`;
     return;
   }
 
@@ -1243,7 +1377,7 @@ function renderSettlementListInto(container, list) {
     .map((s) => {
       const fromName = getMasterUser(s.fromUserId)?.displayName || 'Friend';
       const toName = getMasterUser(s.toUserId)?.displayName || 'Friend';
-      const modeLabel = s.settlementMode === 'selected' ? `Selected (${s.settledSplitIds.length} item${s.settledSplitIds.length === 1 ? '' : 's'})` : `Net Settlement (${s.settledSplitIds.length} cleared)`;
+      const modeLabel = s.settlementMode === 'selected' ? `${s.settledSplitIds.length}` : `Net (${s.settledSplitIds.length})`;
       return `
       <div class="ledger-item">
         <div class="ledger-row">
@@ -1253,18 +1387,18 @@ function renderSettlementListInto(container, list) {
             </span>
             <div class="ledger-title-wrap">
               <div class="ledger-title">
-                <span>${escapeHtml(fromName)} paid ${escapeHtml(toName)}</span>
+                <span>${escapeHtml(fromName)} → ${escapeHtml(toName)}</span>
                 <span class="tag-pill">${escapeHtml(s.paymentMethod)}</span>
                 <span class="tag-pill enc">${escapeHtml(modeLabel)}</span>
               </div>
-              <div class="ledger-meta">${escapeHtml(formatDateTime(s.settledAt))}${s.note ? ` · Note: ${escapeHtml(s.note)}` : ''}</div>
+              <div class="ledger-meta">${escapeHtml(formatDateTime(s.settledAt))}${s.note ? ` · ${escapeHtml(s.note)}` : ''}</div>
             </div>
           </div>
           <div class="ledger-right">
             <div class="ledger-amounts">
               <strong class="mono positive">${escapeHtml(formatDisplayFromHkd(s.amountHkdCents))}</strong>
             </div>
-            <button type="button" class="btn btn-danger-ghost" data-undo-settlement="${escapeHtml(s.id)}">Undo</button>
+            <button type="button" class="btn btn-danger-ghost" data-undo-settlement="${escapeHtml(s.id)}">${escapeHtml(t('btn_undo'))}</button>
           </div>
         </div>
       </div>
@@ -1275,10 +1409,10 @@ function renderSettlementListInto(container, list) {
   container.querySelectorAll('[data-undo-settlement]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (!window.confirm('Undo this settlement? All linked transactions will return to Pending status.')) return;
-      withButtonLock(btn, 'Undoing…', async () => {
+      withButtonLock(btn, '…', async () => {
         try {
           await apiFetch(`/api/settlements/${encodeURIComponent(btn.dataset.undoSettlement)}`, { method: 'DELETE' });
-          showToast('Settlement undone — linked items reopened.');
+          showToast(t('toast_stl_undone'));
           await loadApp();
         } catch (err) {
           showToast(err.message, 'error');
@@ -1293,7 +1427,7 @@ function renderSettlementListInto(container, list) {
 // ----------------------------------------------------------------------------
 function renderFxView() {
   const { exchangeRates, currencies, currentUser } = state.bootstrap;
-  $('fx-meta-line').textContent = `${exchangeRates.source} · Last synced ${formatDateTime(exchangeRates.fetchedAt)} · Next auto-sync ${formatDateTime(exchangeRates.nextRefreshAt)}`;
+  $('fx-meta-line').textContent = `${exchangeRates.source} · ${formatDateTime(exchangeRates.fetchedAt)}`;
 
   const refreshBtn = $('btn-refresh-fx');
   refreshBtn.classList.toggle('hidden', currentUser.role !== 'admin');
@@ -1337,17 +1471,17 @@ function renderAdminView() {
   const { allUsers, auditLogs, securityStatus, totalGroupsCount } = adminData;
   const activeCount = allUsers.filter((u) => u.isActive).length;
 
-  $('member-roster-summary').textContent = `${activeCount} active account${activeCount === 1 ? '' : 's'} across ${totalGroupsCount} group${totalGroupsCount === 1 ? '' : 's'} · No hard user cap`;
+  $('member-roster-summary').textContent = `${activeCount} · ${totalGroupsCount}`;
 
   const lockBadge = $('admin-lock-badge');
   if (settings.registrationLocked) {
-    lockBadge.textContent = 'Registration Locked';
+    lockBadge.textContent = t('badge_reg_locked');
     lockBadge.className = 'status-pill locked';
-    $('btn-toggle-lock').textContent = 'Unlock New Sign-Ups';
+    $('btn-toggle-lock').textContent = t('btn_unlock_reg');
   } else {
-    lockBadge.textContent = 'Registration Open';
+    lockBadge.textContent = t('badge_reg_open');
     lockBadge.className = 'status-pill';
-    $('btn-toggle-lock').textContent = 'Lock New Sign-Ups';
+    $('btn-toggle-lock').textContent = t('btn_lock_reg');
   }
 
   const checks = [
@@ -1396,9 +1530,9 @@ function renderAdminView() {
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             ${
               u.id !== currentUser.id
-                ? `<button type="button" class="btn btn-secondary btn-sm" data-reset-pw="${escapeHtml(u.id)}" data-reset-name="${escapeHtml(u.displayName)}">Reset PW</button>
-                   <button type="button" class="btn btn-secondary btn-sm" data-toggle-member="${escapeHtml(u.id)}" data-next-active="${u.isActive ? 'false' : 'true'}">${u.isActive ? 'Disable' : 'Restore'}</button>`
-                : '<span class="muted">You (Admin)</span>'
+                ? `<button type="button" class="btn btn-secondary btn-sm" data-reset-pw="${escapeHtml(u.id)}" data-reset-name="${escapeHtml(u.displayName)}">${escapeHtml(t('btn_reset_pw'))}</button>
+                   <button type="button" class="btn btn-secondary btn-sm" data-toggle-member="${escapeHtml(u.id)}" data-next-active="${u.isActive ? 'false' : 'true'}">${escapeHtml(u.isActive ? t('btn_disable') : t('btn_restore'))}</button>`
+                : `<span class="muted">${escapeHtml(t('lbl_you_admin'))}</span>`
             }
           </div>
         </td>
@@ -1409,13 +1543,13 @@ function renderAdminView() {
 
   $('roster-tbody').querySelectorAll('[data-toggle-member]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      withButtonLock(btn, 'Updating…', async () => {
+      withButtonLock(btn, '…', async () => {
         try {
           await apiFetch(`/api/admin/members/${encodeURIComponent(btn.dataset.toggleMember)}`, {
             method: 'PATCH',
             body: JSON.stringify({ isActive: btn.dataset.nextActive === 'true' }),
           });
-          showToast('Account status updated.');
+          showToast(t('toast_profile_saved'));
           await loadApp();
         } catch (err) {
           showToast(err.message, 'error');
@@ -1428,7 +1562,7 @@ function renderAdminView() {
     btn.addEventListener('click', () => {
       const nextPw = window.prompt(`Enter a new password for ${btn.dataset.resetName} (any length accepted):`);
       if (!nextPw) return;
-      withButtonLock(btn, 'Resetting…', async () => {
+      withButtonLock(btn, '…', async () => {
         try {
           await apiFetch(`/api/admin/members/${encodeURIComponent(btn.dataset.resetPw)}/reset-password`, {
             method: 'POST',
@@ -1445,7 +1579,7 @@ function renderAdminView() {
 
   const auditEl = $('audit-log-list');
   if (!auditLogs || auditLogs.length === 0) {
-    auditEl.innerHTML = '<div class="empty-state">No audit activity yet.</div>';
+    auditEl.innerHTML = '<div class="empty-state">—</div>';
   } else {
     auditEl.innerHTML = auditLogs
       .map(
@@ -1464,15 +1598,24 @@ function renderAdminView() {
 }
 
 // ----------------------------------------------------------------------------
-// Modal Helpers
+// Modal Helpers (Centered + Strict Background Scroll Lock)
 // ----------------------------------------------------------------------------
+function syncModalScrollLock() {
+  const anyOpen = Boolean(document.querySelector('.modal-overlay:not(.hidden)'));
+  document.body.classList.toggle('modal-open', anyOpen);
+}
+
 function openModal(id) {
+  hideTipPopover();
   $(id).classList.remove('hidden');
+  syncModalScrollLock();
   positionOnboardingPointer();
 }
 
 function closeModal(id) {
+  hideTipPopover();
   $(id).classList.add('hidden');
+  syncModalScrollLock();
   requestAnimationFrame(positionOnboardingPointer);
 }
 
@@ -1521,8 +1664,8 @@ function openAddExpenseModal(forceMode = null, forceTargetId = null) {
   }
 
   state.editingExpenseId = null;
-  $('modal-expense-title').textContent = 'Add Expense';
-  $('btn-submit-expense').textContent = 'Save Expense';
+  $('modal-expense-title').textContent = t('modal_add_expense');
+  $('btn-submit-expense').textContent = t('btn_save_expense');
 
   $('exp-desc').value = '';
   $('exp-amount').value = '';
@@ -1565,8 +1708,8 @@ function openEditExpenseModal(expenseId) {
   if (!exp) return;
 
   state.editingExpenseId = exp.id;
-  $('modal-expense-title').textContent = 'Edit Expense';
-  $('btn-submit-expense').textContent = 'Save Changes';
+  $('modal-expense-title').textContent = t('modal_edit_expense');
+  $('btn-submit-expense').textContent = t('btn_save_changes');
   $('exp-form-error').classList.add('hidden');
   $('exp-friend-search').value = '';
 
@@ -2036,6 +2179,9 @@ function closeMobileSidebar() {
 }
 
 function bindStaticEvents() {
+  initTitleTooltips();
+  applyLang(detectDefaultLang(), { rerender: false });
+
   // Boot retry & offline/online network listeners
   if ($('btn-boot-retry')) {
     $('btn-boot-retry').addEventListener('click', () => {
@@ -2057,7 +2203,7 @@ function bindStaticEvents() {
     if (state.bootstrap) {
       try {
         await loadApp();
-        showToast('Back online — ledger synced.');
+        showToast(t('toast_back_online'));
       } catch {
         // Non-fatal
       }
@@ -2069,7 +2215,7 @@ function bindStaticEvents() {
     state.credMode = 'login';
     $('btn-cred-mode-login').classList.add('active');
     $('btn-cred-mode-register').classList.remove('active');
-    $('btn-cred-submit').textContent = 'Sign In';
+    $('btn-cred-submit').textContent = t('auth_sign_in');
     $('auth-password').setAttribute('autocomplete', 'current-password');
     showAuthError('');
   });
@@ -2078,7 +2224,7 @@ function bindStaticEvents() {
     state.credMode = 'register';
     $('btn-cred-mode-register').classList.add('active');
     $('btn-cred-mode-login').classList.remove('active');
-    $('btn-cred-submit').textContent = 'Create Account';
+    $('btn-cred-submit').textContent = t('auth_create_account');
     $('auth-password').setAttribute('autocomplete', 'new-password');
     showAuthError('');
   });
@@ -2089,7 +2235,7 @@ function bindStaticEvents() {
     showAuthError('');
     const isReg = state.credMode === 'register';
     const endpoint = isReg ? '/api/auth/register' : '/api/auth/login';
-    await withButtonLock($('btn-cred-submit'), isReg ? 'Creating Account…' : 'Signing In…', async () => {
+    await withButtonLock($('btn-cred-submit'), isReg ? t('auth_creating') : t('auth_signing_in'), async () => {
       try {
         await apiFetch(endpoint, {
           method: 'POST',
@@ -2150,21 +2296,23 @@ function bindStaticEvents() {
     window.location.assign(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
   });
 
-  // 1-Step Master Display Name Confirmation Modal
+  // 1-Step Account Setup Modal (Master Display Name + Language + Theme)
   $('form-confirm-name').addEventListener('submit', async (e) => {
     e.preventDefault();
     $('confirm-name-error').classList.add('hidden');
-    await withButtonLock($('btn-submit-confirm-name'), 'Saving…', async () => {
+    await withButtonLock($('btn-submit-confirm-name'), '…', async () => {
       try {
         await apiFetch('/api/profile', {
           method: 'PATCH',
           body: JSON.stringify({
             displayName: $('confirm-display-name').value.trim(),
             confirmDisplayName: true,
+            preferredLang: state.lang,
+            preferredTheme: state.themePref,
           }),
         });
         closeModal('modal-confirm-name');
-        showToast('Master Display Name saved!');
+        showToast(t('toast_profile_saved'));
         await loadApp();
       } catch (err) {
         $('confirm-name-error').textContent = err.message;
@@ -2191,11 +2339,11 @@ function bindStaticEvents() {
     if (emailVal && emailVal !== state.bootstrap.currentUser.email) {
       body.linkGoogleEmail = emailVal;
     }
-    await withButtonLock($('btn-submit-profile'), 'Saving…', async () => {
+    await withButtonLock($('btn-submit-profile'), '…', async () => {
       try {
         await apiFetch('/api/profile', { method: 'PATCH', body: JSON.stringify(body) });
         closeModal('modal-profile');
-        showToast('Profile updated.');
+        showToast(t('toast_profile_saved'));
         await loadApp();
       } catch (err) {
         $('profile-form-error').textContent = err.message;
@@ -2228,33 +2376,55 @@ function bindStaticEvents() {
     requestAnimationFrame(positionOnboardingPointer);
   });
 
-  // Theme toggle (System / Light / Dark — saved per account + localStorage)
+  // Bilingual Language toggles (Login top-right, Sidebar bottom-left, Onboarding modal)
+  document.querySelectorAll('[data-lang-choice]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const nextLang = btn.dataset.langChoice;
+      const inOnboarding = Boolean(btn.closest('#modal-confirm-name'));
+      applyLang(nextLang);
+      if (state.bootstrap && !inOnboarding) {
+        try {
+          await apiFetch('/api/profile', {
+            method: 'PATCH',
+            body: JSON.stringify({ preferredLang: nextLang }),
+          });
+          if (state.bootstrap?.currentUser) state.bootstrap.currentUser.preferredLang = nextLang;
+        } catch {
+          // Non-fatal
+        }
+      }
+    });
+  });
+
+  // Theme toggles (Sidebar bottom-left & Onboarding modal — saved per account + localStorage)
   applyTheme(localStorage.getItem('ss_theme') || 'system');
   if (window.matchMedia) {
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
       if ((state.themePref || 'system') === 'system') applyTheme('system');
     });
   }
-  window.addEventListener('resize', () => requestAnimationFrame(positionOnboardingPointer));
-  if ($('theme-toggle-group')) {
-    $('theme-toggle-group').querySelectorAll('[data-theme-choice]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const nextTheme = btn.dataset.themeChoice;
-        applyTheme(nextTheme);
-        if (state.bootstrap) {
-          try {
-            await apiFetch('/api/profile', {
-              method: 'PATCH',
-              body: JSON.stringify({ preferredTheme: nextTheme }),
-            });
-            if (state.bootstrap?.currentUser) state.bootstrap.currentUser.preferredTheme = nextTheme;
-          } catch {
-            // Non-fatal
-          }
+  window.addEventListener('resize', () => {
+    hideTipPopover();
+    requestAnimationFrame(positionOnboardingPointer);
+  });
+  document.querySelectorAll('[data-theme-choice]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const nextTheme = btn.dataset.themeChoice;
+      const inOnboarding = Boolean(btn.closest('#modal-confirm-name'));
+      applyTheme(nextTheme);
+      if (state.bootstrap && !inOnboarding) {
+        try {
+          await apiFetch('/api/profile', {
+            method: 'PATCH',
+            body: JSON.stringify({ preferredTheme: nextTheme }),
+          });
+          if (state.bootstrap?.currentUser) state.bootstrap.currentUser.preferredTheme = nextTheme;
+        } catch {
+          // Non-fatal
         }
-      });
+      }
     });
-  }
+  });
 
   // Overview grouping toggle
   $('btn-ov-by-friend').addEventListener('click', () => {
@@ -2298,7 +2468,7 @@ function bindStaticEvents() {
       } catch {
         renderAuthGate();
       }
-      showToast('Signed out.');
+      showToast(t('toast_signed_out'));
     });
   });
 
@@ -2708,6 +2878,7 @@ function bindStaticEvents() {
   // Keyboard shortcuts (Esc closes dismissible modals; 'n' opens Add Expense; '/' searches expenses)
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      hideTipPopover();
       document.querySelectorAll('.modal-overlay:not(.hidden)').forEach((overlay) => {
         if (overlay.id !== 'modal-confirm-name') closeModal(overlay.id);
       });
