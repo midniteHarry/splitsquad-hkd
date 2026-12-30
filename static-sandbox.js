@@ -516,6 +516,9 @@ export async function handleStaticApi(url, options = {}) {
     }
     if (body.confirmDisplayName) currentUser.needsDisplayNameConfirm = false;
     if (body.preferredCurrency) currentUser.preferredCurrency = String(body.preferredCurrency).toUpperCase();
+    if (body.preferredTheme && ['system', 'light', 'dark'].includes(body.preferredTheme)) {
+      currentUser.preferredTheme = body.preferredTheme;
+    }
     if (body.linkGoogleEmail) currentUser.email = String(body.linkGoogleEmail).trim().toLowerCase();
     saveDb(db);
     return { user: sanitizeSelf(currentUser) };

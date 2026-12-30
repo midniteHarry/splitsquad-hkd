@@ -4,13 +4,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow, noarchive">
-  <meta name="description" content="SplitSquad HKD — Private friends-only expense ledger with Google & Username login, per-group nicknames, dual settlements, and weekly HKD FX updates.">
-  <title>SplitSquad HKD — Private Friends Expense Ledger</title>
+  <meta name="description" content="SplitSquad — Private friends-only expense ledger with Google & Username login, per-group nicknames, dual settlements, and live 30-minute FX updates.">
+  <title>SplitSquad — Private Friends Expense Ledger</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <script src="./config.js?v=3.3"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=3.2">
+  <link rel="stylesheet" href="./styles.css?v=3.3">
 </head>
 <body>
   <div id="offline-banner" class="offline-banner hidden" role="status" aria-live="assertive">
@@ -30,7 +31,6 @@
           </svg>
         </span>
         <span class="brand-name">SplitSquad</span>
-        <span class="currency-pill">HKD</span>
       </div>
       <div id="boot-spinner-wrap" class="boot-spinner-wrap">
         <span class="spinner" aria-hidden="true"></span>
@@ -44,51 +44,21 @@
   </div>
 
   <!-- ======================================================================
-       LANDING PAGE / AUTHENTICATION GATE
+       LANDING PAGE / PURE LOGIN GATE (Title + Login Session Only)
        ====================================================================== -->
   <main id="auth-view" class="auth-shell hidden" aria-label="Sign in to SplitSquad">
-    <section class="auth-container">
-      <div class="auth-brand-panel">
-        <div class="brand-lockup">
+    <section class="auth-minimal-container">
+      <div class="auth-minimal-brand">
+        <div class="brand-lockup" style="justify-content:center">
           <span class="brand-mark" aria-hidden="true">
-            <svg width="24" height="24" viewBox="0 0 64 64" fill="none">
+            <svg width="28" height="28" viewBox="0 0 64 64" fill="none">
               <rect width="64" height="64" rx="16" fill="currentColor"/>
               <path d="M20 23h24M20 32h16M20 41h24" stroke="#F5F7F3" stroke-width="5" stroke-linecap="round"/>
               <circle cx="44" cy="32" r="5" fill="#7CE0B5"/>
             </svg>
           </span>
-          <span class="brand-name">SplitSquad</span>
-          <span class="currency-pill">HKD</span>
+          <h1 class="brand-name auth-brand-title">SplitSquad</h1>
         </div>
-
-        <h1 class="auth-headline">Shared expenses between friends, settled cleanly in HKD.</h1>
-        <p class="auth-lead">
-          Sign in with Google or a simple username &amp; password, join friend circles with shareable Group Codes, customize your nickname per group, and settle either by net balance or individual transactions.
-        </p>
-
-        <ul class="auth-pillars">
-          <li>
-            <span class="pillar-dot"></span>
-            <div>
-              <strong>Per-Group Preferred Names</strong>
-              <span>Be "Harry" in Tokyo Trip, "LamLam" in HK Eats, and "H" on Junk Boat — all tied to one permanent account ID.</span>
-            </div>
-          </li>
-          <li>
-            <span class="pillar-dot"></span>
-            <div>
-              <strong>Account-to-Account Dual Settlements</strong>
-              <span>Clear everything at once via Net Settlement, or pick specific unpaid transactions without touching other items.</span>
-            </div>
-          </li>
-          <li>
-            <span class="pillar-dot"></span>
-            <div>
-              <strong>Encrypted &amp; Weekly HKD FX Sync</strong>
-              <span>scrypt passwords, AES-256-GCM notes, PostgreSQL RLS, and automatic Monday HKD currency updates.</span>
-            </div>
-          </li>
-        </ul>
       </div>
 
       <div class="auth-card">
@@ -132,6 +102,19 @@
   <div id="app-view" class="app-shell hidden">
     <div id="sidebar-backdrop" class="sidebar-backdrop hidden"></div>
 
+    <!-- Pixel-accurate floating pointer anchored to the actual + New button (Desktop sidebar & Mobile topbar) -->
+    <div id="onboarding-pointer" class="onboarding-pointer hidden" aria-hidden="true">
+      <svg class="onboarding-pointer-arrow arrow-left" width="32" height="20" viewBox="0 0 32 20" fill="none">
+        <path d="M30 10H4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M11 3L3 10L11 17" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <svg class="onboarding-pointer-arrow arrow-up" width="20" height="26" viewBox="0 0 20 26" fill="none">
+        <path d="M10 24V4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M3 11L10 3L17 11" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span class="onboarding-pointer-label">Click <strong>+ New</strong> to start</span>
+    </div>
+
     <aside id="sidebar" class="sidebar" aria-label="Primary navigation">
       <div class="sidebar-top">
         <div class="brand-lockup">
@@ -143,7 +126,6 @@
             </svg>
           </span>
           <span class="brand-name">SplitSquad</span>
-          <span class="currency-pill">HKD</span>
         </div>
         <button type="button" id="btn-close-sidebar" class="icon-btn mobile-only" aria-label="Close navigation">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
@@ -193,6 +175,15 @@
       </div>
 
       <div class="sidebar-footer">
+        <div class="sidebar-pref-row">
+          <span class="pref-label">Theme</span>
+          <div class="theme-segmented" id="theme-toggle-group" role="group" aria-label="Color theme">
+            <button type="button" class="theme-btn" data-theme-choice="system" title="Match system">Auto</button>
+            <button type="button" class="theme-btn" data-theme-choice="light" title="Light theme">Light</button>
+            <button type="button" class="theme-btn" data-theme-choice="dark" title="Dark theme">Dark</button>
+          </div>
+        </div>
+
         <div class="display-currency-row">
           <label for="display-currency-select">Display in</label>
           <select id="display-currency-select" class="compact-select mono"></select>
@@ -221,10 +212,11 @@
           </button>
           <div>
             <h1 id="page-title" class="page-title">Overview</h1>
-            <p id="page-subtitle" class="page-subtitle">Account-to-account balances in HKD</p>
+            <p id="page-subtitle" class="page-subtitle">Account-to-account balances</p>
           </div>
         </div>
         <div class="topbar-actions">
+          <button type="button" id="btn-mobile-new-group" class="btn btn-primary btn-sm mobile-new-group-btn hidden" title="Create or join a group">+ New</button>
           <button type="button" id="btn-open-settle" class="btn btn-secondary">Settle Up</button>
           <button type="button" id="btn-open-add-expense" class="btn btn-primary">+ Add Expense</button>
         </div>
@@ -233,13 +225,6 @@
       <main class="content-area">
         <!-- BLANK ONBOARDING BANNER (Shown ONLY when user has 0 groups) -->
         <section id="empty-groups-onboarding" class="onboarding-empty hidden" aria-label="Get started">
-          <div class="onboarding-arrow-badge" aria-hidden="true">
-            <svg width="46" height="28" viewBox="0 0 46 28" fill="none">
-              <path d="M44 22C28 24 18 16 6 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
-              <path d="M13 5L5 7.5L8.5 15" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-            <span>Click <strong>+ New</strong> next to <strong>GROUPS</strong></span>
-          </div>
           <h2>Welcome! Join or create your first group</h2>
           <p>
             Your dashboard is completely private until you create a new group (generating a shareable code) or enter a Group Code from a friend. Once you share a group with someone, they automatically appear under <strong>Friends</strong> for 1-on-1 splits too.
@@ -255,23 +240,23 @@
           <div class="kpi-strip">
             <article class="kpi-card">
               <span class="kpi-label">Your Net Balance</span>
-              <strong id="kpi-net-balance" class="kpi-value mono">HK$0.00</strong>
+              <strong id="kpi-net-balance" class="kpi-value mono">$0.00</strong>
               <span id="kpi-net-note" class="kpi-sub">All settled up</span>
             </article>
             <article class="kpi-card">
               <span class="kpi-label">To Collect</span>
-              <strong id="kpi-owed-to-you" class="kpi-value mono positive">HK$0.00</strong>
+              <strong id="kpi-owed-to-you" class="kpi-value mono positive">$0.00</strong>
               <span class="kpi-sub">Friends owe you</span>
             </article>
             <article class="kpi-card">
               <span class="kpi-label">You Owe</span>
-              <strong id="kpi-you-owe" class="kpi-value mono negative">HK$0.00</strong>
+              <strong id="kpi-you-owe" class="kpi-value mono negative">$0.00</strong>
               <span class="kpi-sub">Settle via FPS / PayMe</span>
             </article>
             <article class="kpi-card">
               <span class="kpi-label">Total Logged Spend</span>
-              <strong id="kpi-total-spend" class="kpi-value mono">HK$0.00</strong>
-              <span id="kpi-fx-stamp" class="kpi-sub">HKD base ledger</span>
+              <strong id="kpi-total-spend" class="kpi-value mono">$0.00</strong>
+              <span id="kpi-fx-stamp" class="kpi-sub">Live FX synced</span>
             </article>
           </div>
 
@@ -457,13 +442,13 @@
           </article>
         </section>
 
-        <!-- VIEW 5: WEEKLY FX RATES -->
+        <!-- VIEW 5: LIVE FX RATES (30-MIN AUTO SYNC) -->
         <section id="view-fx" class="view-section hidden">
           <div class="fx-header-grid">
             <article class="panel">
               <div class="panel-header">
                 <div>
-                  <h2>Weekly HKD Exchange Rates</h2>
+                  <h2>Live Exchange Rates</h2>
                   <p id="fx-meta-line" class="panel-sub"></p>
                 </div>
                 <button type="button" id="btn-refresh-fx" class="btn btn-secondary hidden">Refresh Rates Now</button>
@@ -474,8 +459,8 @@
             <article class="panel">
               <div class="panel-header">
                 <div>
-                  <h2>Quick HKD Converter</h2>
-                  <p class="panel-sub">Uses active weekly rate table</p>
+                  <h2>Quick Currency Converter</h2>
+                  <p class="panel-sub">Uses live 30-minute rate table</p>
                 </div>
               </div>
               <div class="converter-box">
@@ -491,11 +476,11 @@
                 </div>
                 <div class="converter-result">
                   <span class="converter-label">Locked HKD Equivalent</span>
-                  <strong id="conv-output" class="mono">HK$0.00</strong>
+                  <strong id="conv-output" class="mono">$0.00</strong>
                   <span id="conv-rate-detail" class="converter-rate mono"></span>
                 </div>
                 <p class="helper-text">
-                  Vercel Cron automatically refreshes HKD rates every Monday at 00:00 UTC (<span class="mono">/api/cron/refresh-fx</span>). Historical expenses keep their locked creation-time FX rate.
+                  Rates auto-refresh server-side every 30 minutes (with a daily cron fallback at <span class="mono">/api/cron/refresh-fx</span>). Historical expenses keep their locked creation-time FX rate.
                 </p>
               </div>
             </article>
@@ -940,7 +925,6 @@
     </div>
   </div>
 
-  <script src="./config.js?v=3.2"></script>
-  <script type="module" src="./app.js?v=3.2"></script>
+  <script type="module" src="./app.js?v=3.3"></script>
 </body>
 </html>
