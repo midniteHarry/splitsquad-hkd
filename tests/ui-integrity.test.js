@@ -48,14 +48,16 @@ test('vercel.json configures weekly Monday cron and strict security/noindex head
   assert.ok(headerMap['X-Robots-Tag']?.includes('noindex'));
 });
 
-test('v3 production UI checks: real Google OAuth GIS only, no preview/sandbox wording, pure login gate, and config.js loaded', () => {
+test('v3 production UI checks: standard OIDC Google redirect (zero GSI popup bug), no preview/sandbox wording, pure login gate', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
   const cfg = fs.readFileSync(path.join(ROOT, 'public', 'config.js'), 'utf8');
   const visibleHtml = html.replace(/<!--[\s\S]*?-->/g, '');
   assert.equal(/preview mode/i.test(visibleHtml), false, 'index.html must not contain "preview mode" text');
   assert.equal(/\bsandbox\b/i.test(visibleHtml), false, 'index.html must not contain "sandbox" text');
   assert.equal(html.includes('modal-google-signin'), false, 'Fake email-typing Google fallback modal must be removed');
-  assert.ok(html.includes('https://accounts.google.com/gsi/client'), 'index.html must preload official Google Identity Services script');
+  assert.equal(html.includes('accounts.google.com/gsi/client'), false, 'Must NOT load broken GSI popup script');
+  assert.ok(js.includes('https://accounts.google.com/o/oauth2/v2/auth'), 'app.js must use universal OIDC redirect endpoint');
   assert.ok(html.includes('<script src="./config.js"></script>'), 'index.html must load ./config.js before app.js');
   assert.ok(cfg.includes('.apps.googleusercontent.com'), 'public/config.js must have a live Google OAuth Web Client ID');
   assert.ok(html.includes('class="auth-divider"'), 'Landing page must have clean line breaker divider');

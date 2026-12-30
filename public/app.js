@@ -171,29 +171,10 @@ function formatDateBadge(iso) {
   return { mon, day };
 }
 
-let gsiScriptPromise = null;
-let googleIdInitializedClientId = null;
-
-function loadGoogleGsiScript() {
-  if (window.google?.accounts?.id) return Promise.resolve();
-  if (gsiScriptPromise) return gsiScriptPromise;
-  gsiScriptPromise = new Promise((resolve, reject) => {
-    const existing = document.querySelector('script[src*="accounts.google.com/gsi/client"]');
-    if (existing) {
-      if (window.google?.accounts?.id) return resolve();
-      existing.addEventListener('load', () => resolve(), { once: true });
-      existing.addEventListener('error', () => reject(new Error('Failed to load Google Sign-In script.')), { once: true });
-      return;
-    }
-    const script = document.createElement('script');
-    script.src = 'https://accounts.google.com/gsi/client';
-    script.async = true;
-    script.defer = true;
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error('Failed to load Google Sign-In script.'));
-    document.head.appendChild(script);
-  });
-  return gsiScriptPromise;
+function randomHex(bytesLen = 16) {
+  const arr = new Uint8Array(bytesLen);
+  crypto.getRandomValues(arr);
+  return Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 function decodeJwtPayload(token) {
@@ -204,81 +185,6 @@ function decodeJwtPayload(token) {
   const bin = atob(padded);
   const bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
   return JSON.parse(new TextDecoder().decode(bytes));
-}
-
-async function handleGoogleCredentialResponse(response) {
-  showAuthError('');
-  const idToken = response?.credential;
-  if (!idToken) {
-    showAuthError('Google sign-in did not return a credential. Please try again.');
-    return;
-  }
-  try {
-    if (state.staticFallback) {
-      const payload = decodeJwtPayload(idToken);
-      const expectedAud = state.authStatus?.googleClientId || window.SPLITSQUAD_CONFIG?.googleClientId || '';
-      if (expectedAud && payload.aud !== expectedAud) {
-        throw new Error('Google credential audience mismatch.');
-      }
-      await apiFetch('/api/auth/google-token', {
-        method: 'POST',
-        body: JSON.stringify({
-          email: payload.email,
-          displayName: payload.name || payload.email?.split('@')[0],
-          googleSub: payload.sub,
-          avatarUrl: payload.picture || null,
-        }),
-      });
-    } else {
-      await apiFetch('/api/auth/google-token', {
-        method: 'POST',
-        body: JSON.stringify({ idToken }),
-      });
-    }
-    await loadApp();
-  } catch (err) {
-    showAuthError(err.message || 'Google sign-in failed.');
-  }
-}
-
-async function mountOfficialGoogleSignInButton() {
-  const wrap = $('google-signin-btn-wrap');
-  const fallbackBtn = $('btn-google-oauth');
-  if (!wrap) return;
-  const googleClientId =
-    state.authStatus?.googleClientId || window.SPLITSQUAD_CONFIG?.googleClientId || '';
-  if (!googleClientId) {
-    wrap.innerHTML = '';
-    fallbackBtn?.classList.remove('hidden');
-    return;
-  }
-  try {
-    await loadGoogleGsiScript();
-    if (!window.google?.accounts?.id) return;
-    if (googleIdInitializedClientId !== googleClientId) {
-      window.google.accounts.id.initialize({
-        client_id: googleClientId,
-        callback: handleGoogleCredentialResponse,
-        use_fedcm_for_prompt: true,
-        ux_mode: 'popup',
-      });
-      googleIdInitializedClientId = googleClientId;
-    }
-    wrap.innerHTML = '';
-    const cardWidth = wrap.parentElement?.clientWidth ? wrap.parentElement.clientWidth - 4 : 320;
-    window.google.accounts.id.renderButton(wrap, {
-      type: 'standard',
-      theme: 'outline',
-      size: 'large',
-      text: 'continue_with',
-      shape: 'rectangular',
-      logo_alignment: 'left',
-      width: Math.min(360, Math.max(240, Math.floor(cardWidth))),
-    });
-    fallbackBtn?.classList.add('hidden');
-  } catch {
-    fallbackBtn?.classList.remove('hidden');
-  }
 }
 
 function getMasterUser(userId) {
@@ -316,19 +222,66 @@ function renderAvatarHtml(user, sizeClass = '') {
 async function init() {
   bindStaticEvents();
 
-  // Handle Supabase Google OAuth hash redirect (#access_token=...)
-  if (window.location.hash && window.location.hash.includes('access_token=')) {
+  let oauthCallbackError = '';
+
+  // Handle Google OIDC redirect callback (#id_token=...&state=...) or Supabase OAuth (#access_token=...)
+  if (window.location.hash && (window.location.hash.includes('id_token=') || window.location.hash.includes('access_token=') || window.location.hash.includes('error='))) {
     const hashParams = new URLSearchParams(window.location.hash.slice(1));
+    const idToken = hashParams.get('id_token');
     const accessToken = hashParams.get('access_token');
-    if (accessToken) {
-      window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
+    const returnedState = hashParams.get('state');
+    const returnedError = hashParams.get('error');
+    const returnedErrorDesc = hashParams.get('error_description');
+
+    // Clear sensitive fragment immediately from browser address bar & history
+    window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
+
+    if (returnedError) {
+      oauthCallbackError = returnedErrorDesc || `Google Sign-In failed (${returnedError}).`;
+    } else if (idToken) {
+      const expectedState = sessionStorage.getItem('ss_oauth_state');
+      const expectedNonce = sessionStorage.getItem('ss_oauth_nonce');
+      sessionStorage.removeItem('ss_oauth_state');
+      sessionStorage.removeItem('ss_oauth_nonce');
+
+      try {
+        if (expectedState && returnedState !== expectedState) {
+          throw new Error('Google Sign-In state check failed. Please try signing in again.');
+        }
+        // Check status first so staticFallback flag is set accurately on github.io
+        const preStatus = await apiFetch('/api/auth/status');
+        state.authStatus = preStatus;
+        if (state.staticFallback) {
+          const payload = decodeJwtPayload(idToken);
+          const expectedAud = preStatus.googleClientId || window.SPLITSQUAD_CONFIG?.googleClientId || '';
+          if (expectedAud && payload.aud !== expectedAud) throw new Error('Google credential audience mismatch.');
+          if (expectedNonce && payload.nonce && payload.nonce !== expectedNonce) throw new Error('Google Sign-In nonce mismatch.');
+          await apiFetch('/api/auth/google-token', {
+            method: 'POST',
+            body: JSON.stringify({
+              email: payload.email,
+              displayName: payload.name || payload.email?.split('@')[0],
+              googleSub: payload.sub,
+              avatarUrl: payload.picture || null,
+            }),
+          });
+        } else {
+          await apiFetch('/api/auth/google-token', {
+            method: 'POST',
+            body: JSON.stringify({ idToken, nonce: expectedNonce || undefined }),
+          });
+        }
+      } catch (err) {
+        oauthCallbackError = err.message || 'Google Sign-In verification failed.';
+      }
+    } else if (accessToken) {
       try {
         await apiFetch('/api/auth/supabase-exchange', {
           method: 'POST',
           body: JSON.stringify({ accessToken }),
         });
       } catch (err) {
-        showAuthError(err.message);
+        oauthCallbackError = err.message || 'Google Sign-In failed.';
       }
     }
   }
@@ -340,6 +293,7 @@ async function init() {
     await loadApp();
   } else {
     renderAuthGate(status);
+    if (oauthCallbackError) showAuthError(oauthCallbackError);
   }
 }
 
@@ -359,7 +313,6 @@ function renderAuthGate() {
   $('auth-view').classList.remove('hidden');
   closeModal('modal-confirm-name');
   showAuthError('');
-  mountOfficialGoogleSignInButton();
 }
 
 async function loadApp() {
@@ -1838,15 +1791,16 @@ function bindStaticEvents() {
     }
   });
 
-  // Continue with Google fallback button (shown only while Google's official GSI button is loading)
-  $('btn-google-oauth').addEventListener('click', async () => {
+  // Continue with Google — universal full-page OIDC redirect (zero popups, zero GSI SDK bugs,
+  // never hardcodes a cached user name; works identically on Chrome, Safari, Edge, Firefox & Mobile)
+  $('btn-google-oauth').addEventListener('click', () => {
     showAuthError('');
     const googleClientId =
       state.authStatus?.googleClientId || window.SPLITSQUAD_CONFIG?.googleClientId || '';
 
     if (!googleClientId && state.authStatus?.supabaseUrl) {
       const redirectTo = `${window.location.origin}${window.location.pathname}`;
-      window.location.href = `${state.authStatus.supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}`;
+      window.location.assign(`${state.authStatus.supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}`);
       return;
     }
 
@@ -1855,18 +1809,23 @@ function bindStaticEvents() {
       return;
     }
 
-    const btn = $('btn-google-oauth');
-    btn.disabled = true;
-    try {
-      await mountOfficialGoogleSignInButton();
-      if (window.google?.accounts?.id) {
-        window.google.accounts.id.prompt();
-      }
-    } catch (err) {
-      showAuthError(err.message || 'Could not load Google Sign-In. Check your internet connection.');
-    } finally {
-      btn.disabled = false;
-    }
+    const oauthState = randomHex(16);
+    const oauthNonce = randomHex(16);
+    sessionStorage.setItem('ss_oauth_state', oauthState);
+    sessionStorage.setItem('ss_oauth_nonce', oauthNonce);
+
+    const redirectUri = `${window.location.origin}${window.location.pathname}`;
+    const params = new URLSearchParams({
+      client_id: googleClientId,
+      redirect_uri: redirectUri,
+      response_type: 'id_token',
+      scope: 'openid email profile',
+      prompt: 'select_account',
+      nonce: oauthNonce,
+      state: oauthState,
+    });
+
+    window.location.assign(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
   });
 
   // 1-Step Master Display Name Confirmation Modal
