@@ -2527,3 +2527,15 @@ button, input, select {
   }
 }
 
+.google-gsi-wrap {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  min-height: 0;
+}
+
+.google-gsi-wrap:not(:empty) {
+  min-height: 44px;
+}
+
+

@@ -81,6 +81,10 @@ function showToast(message, type = 'ok') {
   setTimeout(() => el.remove(), 3500);
 }
 
+function isGitHubPagesHost() {
+  return typeof window !== 'undefined' && window.location.hostname.endsWith('.github.io');
+}
+
 async function apiFetch(url, options = {}) {
   if (state.staticFallback) {
     return handleStaticApi(url, options);
@@ -92,7 +96,7 @@ async function apiFetch(url, options = {}) {
       ...options,
     });
     const contentType = res.headers.get('content-type') || '';
-    if (url === '/api/auth/status' && (res.status === 404 || !contentType.includes('application/json'))) {
+    if (url === '/api/auth/status' && isGitHubPagesHost() && (res.status === 404 || !contentType.includes('application/json'))) {
       state.staticFallback = true;
       return handleStaticApi(url, options);
     }
@@ -100,7 +104,7 @@ async function apiFetch(url, options = {}) {
     if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
     return data;
   } catch (err) {
-    if (url === '/api/auth/status') {
+    if (url === '/api/auth/status' && isGitHubPagesHost()) {
       state.staticFallback = true;
       return handleStaticApi(url, options);
     }
@@ -168,10 +172,19 @@ function formatDateBadge(iso) {
 }
 
 let gsiScriptPromise = null;
+let googleIdInitializedClientId = null;
+
 function loadGoogleGsiScript() {
-  if (window.google?.accounts?.oauth2) return Promise.resolve();
+  if (window.google?.accounts?.id) return Promise.resolve();
   if (gsiScriptPromise) return gsiScriptPromise;
   gsiScriptPromise = new Promise((resolve, reject) => {
+    const existing = document.querySelector('script[src*="accounts.google.com/gsi/client"]');
+    if (existing) {
+      if (window.google?.accounts?.id) return resolve();
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener('error', () => reject(new Error('Failed to load Google Sign-In script.')), { once: true });
+      return;
+    }
     const script = document.createElement('script');
     script.src = 'https://accounts.google.com/gsi/client';
     script.async = true;
@@ -181,6 +194,91 @@ function loadGoogleGsiScript() {
     document.head.appendChild(script);
   });
   return gsiScriptPromise;
+}
+
+function decodeJwtPayload(token) {
+  const parts = String(token || '').split('.');
+  if (parts.length < 2) throw new Error('Invalid Google ID token.');
+  const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+  const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+  const bin = atob(padded);
+  const bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+async function handleGoogleCredentialResponse(response) {
+  showAuthError('');
+  const idToken = response?.credential;
+  if (!idToken) {
+    showAuthError('Google sign-in did not return a credential. Please try again.');
+    return;
+  }
+  try {
+    if (state.staticFallback) {
+      const payload = decodeJwtPayload(idToken);
+      const expectedAud = state.authStatus?.googleClientId || window.SPLITSQUAD_CONFIG?.googleClientId || '';
+      if (expectedAud && payload.aud !== expectedAud) {
+        throw new Error('Google credential audience mismatch.');
+      }
+      await apiFetch('/api/auth/google-token', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: payload.email,
+          displayName: payload.name || payload.email?.split('@')[0],
+          googleSub: payload.sub,
+          avatarUrl: payload.picture || null,
+        }),
+      });
+    } else {
+      await apiFetch('/api/auth/google-token', {
+        method: 'POST',
+        body: JSON.stringify({ idToken }),
+      });
+    }
+    await loadApp();
+  } catch (err) {
+    showAuthError(err.message || 'Google sign-in failed.');
+  }
+}
+
+async function mountOfficialGoogleSignInButton() {
+  const wrap = $('google-signin-btn-wrap');
+  const fallbackBtn = $('btn-google-oauth');
+  if (!wrap) return;
+  const googleClientId =
+    state.authStatus?.googleClientId || window.SPLITSQUAD_CONFIG?.googleClientId || '';
+  if (!googleClientId) {
+    wrap.innerHTML = '';
+    fallbackBtn?.classList.remove('hidden');
+    return;
+  }
+  try {
+    await loadGoogleGsiScript();
+    if (!window.google?.accounts?.id) return;
+    if (googleIdInitializedClientId !== googleClientId) {
+      window.google.accounts.id.initialize({
+        client_id: googleClientId,
+        callback: handleGoogleCredentialResponse,
+        use_fedcm_for_prompt: true,
+        ux_mode: 'popup',
+      });
+      googleIdInitializedClientId = googleClientId;
+    }
+    wrap.innerHTML = '';
+    const cardWidth = wrap.parentElement?.clientWidth ? wrap.parentElement.clientWidth - 4 : 320;
+    window.google.accounts.id.renderButton(wrap, {
+      type: 'standard',
+      theme: 'outline',
+      size: 'large',
+      text: 'continue_with',
+      shape: 'rectangular',
+      logo_alignment: 'left',
+      width: Math.min(360, Math.max(240, Math.floor(cardWidth))),
+    });
+    fallbackBtn?.classList.add('hidden');
+  } catch {
+    fallbackBtn?.classList.remove('hidden');
+  }
 }
 
 function getMasterUser(userId) {
@@ -261,6 +359,7 @@ function renderAuthGate() {
   $('auth-view').classList.remove('hidden');
   closeModal('modal-confirm-name');
   showAuthError('');
+  mountOfficialGoogleSignInButton();
 }
 
 async function loadApp() {
@@ -1739,9 +1838,7 @@ function bindStaticEvents() {
     }
   });
 
-  // Continue with Google — strictly invokes real Google OAuth:
-  // 1) Official Google Identity Services (GIS) OAuth 2.0 popup with server-verified token exchange, OR
-  // 2) Supabase Google OAuth redirect fallback when only SUPABASE_URL is configured.
+  // Continue with Google fallback button (shown only while Google's official GSI button is loading)
   $('btn-google-oauth').addEventListener('click', async () => {
     showAuthError('');
     const googleClientId =
@@ -1760,67 +1857,15 @@ function bindStaticEvents() {
 
     const btn = $('btn-google-oauth');
     btn.disabled = true;
-
-    const launchPopup = () => {
-      const tokenClient = window.google.accounts.oauth2.initTokenClient({
-        client_id: googleClientId,
-        scope: 'openid email profile',
-        error_callback: (err) => {
-          btn.disabled = false;
-          if (err?.type === 'popup_failed_to_open') {
-            showAuthError('Browser blocked the Google Sign-In popup. Please allow popups for this site and try again.');
-          } else if (err?.type !== 'popup_closed') {
-            showAuthError(err?.message || 'Google Sign-In could not be completed.');
-          }
-        },
-        callback: async (tokenResp) => {
-          btn.disabled = false;
-          if (tokenResp?.error || !tokenResp?.access_token) {
-            showAuthError(tokenResp?.error_description || 'Google sign-in was canceled.');
-            return;
-          }
-          try {
-            if (state.staticFallback) {
-              const infoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-                headers: { Authorization: `Bearer ${tokenResp.access_token}` },
-              });
-              if (!infoRes.ok) throw new Error('Unable to verify Google profile.');
-              const info = await infoRes.json();
-              await apiFetch('/api/auth/google-token', {
-                method: 'POST',
-                body: JSON.stringify({
-                  email: info.email,
-                  displayName: info.name || info.email?.split('@')[0],
-                  googleSub: info.sub,
-                  avatarUrl: info.picture || null,
-                }),
-              });
-            } else {
-              await apiFetch('/api/auth/google-token', {
-                method: 'POST',
-                body: JSON.stringify({ accessToken: tokenResp.access_token }),
-              });
-            }
-            await loadApp();
-          } catch (err) {
-            showAuthError(err.message);
-          }
-        },
-      });
-      tokenClient.requestAccessToken({ prompt: 'select_account' });
-    };
-
     try {
-      // Launch synchronously when preloaded so Safari/Chrome popup blockers always allow it
-      if (window.google?.accounts?.oauth2) {
-        launchPopup();
-      } else {
-        await loadGoogleGsiScript();
-        launchPopup();
+      await mountOfficialGoogleSignInButton();
+      if (window.google?.accounts?.id) {
+        window.google.accounts.id.prompt();
       }
     } catch (err) {
-      btn.disabled = false;
       showAuthError(err.message || 'Could not load Google Sign-In. Check your internet connection.');
+    } finally {
+      btn.disabled = false;
     }
   });
 
