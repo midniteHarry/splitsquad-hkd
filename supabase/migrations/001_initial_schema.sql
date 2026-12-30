@@ -352,3 +352,16 @@ CREATE POLICY "expense_splits_read_member" ON public.expense_splits FOR SELECT U
 CREATE POLICY "settlements_read_member" ON public.settlements FOR SELECT USING (public.is_active_member());
 CREATE POLICY "exchange_rates_read_members" ON public.exchange_rates FOR SELECT USING (public.is_active_member());
 CREATE POLICY "audit_logs_read_admin" ON public.audit_logs FOR SELECT USING (public.is_admin_member());
+
+-- ----------------------------------------------------------------------------
+-- 10. Explicit Role Grants (Required for Supabase PostgreSQL 17 + PostgREST)
+-- ----------------------------------------------------------------------------
+GRANT USAGE ON SCHEMA public TO service_role, authenticated, anon;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO service_role;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO service_role;
+NOTIFY pgrst, 'reload schema';
