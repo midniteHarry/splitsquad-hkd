@@ -10,10 +10,38 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=3.2">
 </head>
 <body>
+  <div id="offline-banner" class="offline-banner hidden" role="status" aria-live="assertive">
+    You are currently offline. Changes cannot be saved until your connection returns.
+  </div>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Calm boot / OAuth verification splash (prevents blank screen on slow connections) -->
+  <div id="boot-loader" class="boot-loader" role="status" aria-live="polite">
+    <div class="boot-card">
+      <div class="brand-lockup" style="justify-content:center;margin-bottom:14px">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 64 64" fill="none">
+            <rect width="64" height="64" rx="16" fill="currentColor"/>
+            <path d="M20 23h24M20 32h16M20 41h24" stroke="#F5F7F3" stroke-width="5" stroke-linecap="round"/>
+            <circle cx="44" cy="32" r="5" fill="#7CE0B5"/>
+          </svg>
+        </span>
+        <span class="brand-name">SplitSquad</span>
+        <span class="currency-pill">HKD</span>
+      </div>
+      <div id="boot-spinner-wrap" class="boot-spinner-wrap">
+        <span class="spinner" aria-hidden="true"></span>
+        <p id="boot-loader-text" class="boot-loader-text">Connecting to SplitSquad…</p>
+      </div>
+      <div id="boot-error-box" class="boot-error-box hidden">
+        <p id="boot-error-msg" class="inline-error" style="margin-top:0;margin-bottom:12px" role="alert"></p>
+        <button type="button" id="btn-boot-retry" class="btn btn-primary btn-full">Retry Connection</button>
+      </div>
+    </div>
+  </div>
 
   <!-- ======================================================================
        LANDING PAGE / AUTHENTICATION GATE
@@ -606,7 +634,7 @@
         </div>
         <p id="confirm-name-error" class="inline-error hidden" role="alert"></p>
         <div class="modal-footer">
-          <button type="submit" class="btn btn-primary btn-full">Save &amp; Enter Dashboard</button>
+          <button type="submit" id="btn-submit-confirm-name" class="btn btn-primary btn-full">Save &amp; Enter Dashboard</button>
         </div>
       </form>
     </div>
@@ -639,7 +667,7 @@
         <p id="profile-form-error" class="inline-error hidden" role="alert"></p>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary modal-close" data-close="modal-profile">Cancel</button>
-          <button type="submit" class="btn btn-primary">Save Profile</button>
+          <button type="submit" id="btn-submit-profile" class="btn btn-primary">Save Profile</button>
         </div>
       </form>
     </div>
@@ -912,7 +940,7 @@
     </div>
   </div>
 
-  <script src="./config.js"></script>
-  <script type="module" src="./app.js"></script>
+  <script src="./config.js?v=3.2"></script>
+  <script type="module" src="./app.js?v=3.2"></script>
 </body>
 </html>

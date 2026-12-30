@@ -85,15 +85,87 @@ function isGitHubPagesHost() {
   return typeof window !== 'undefined' && window.location.hostname.endsWith('.github.io');
 }
 
+function getCanonicalRedirectUri() {
+  const origin = window.location.origin;
+  const pathname = window.location.pathname || '/';
+  if (pathname.startsWith('/splitsquad-hkd')) return `${origin}/splitsquad-hkd/`;
+  return `${origin}/`;
+}
+
+function syncOfflineBanner() {
+  const banner = $('offline-banner');
+  if (!banner) return;
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  banner.classList.toggle('hidden', !offline);
+}
+
+function setBootLoader(visible, text = 'Connecting to SplitSquad…', errorMsg = '') {
+  const overlay = $('boot-loader');
+  if (!overlay) return;
+  if (!visible) {
+    overlay.classList.add('hidden');
+    return;
+  }
+  overlay.classList.remove('hidden');
+  if ($('boot-loader-text')) $('boot-loader-text').textContent = text;
+  const hasErr = Boolean(errorMsg);
+  if ($('boot-spinner-wrap')) $('boot-spinner-wrap').classList.toggle('hidden', hasErr);
+  if ($('boot-error-box')) $('boot-error-box').classList.toggle('hidden', !hasErr);
+  if ($('boot-error-msg')) $('boot-error-msg').textContent = errorMsg || '';
+}
+
+async function withButtonLock(btn, busyLabel, fn) {
+  if (!btn) return fn();
+  if (btn.dataset.busy === 'true') return;
+  const origText = btn.textContent;
+  btn.dataset.busy = 'true';
+  btn.disabled = true;
+  if (busyLabel) btn.textContent = busyLabel;
+  try {
+    return await fn();
+  } finally {
+    delete btn.dataset.busy;
+    btn.disabled = false;
+    if (busyLabel && btn.textContent === busyLabel) {
+      btn.textContent = origText;
+    }
+  }
+}
+
+function resetClientSession() {
+  state.bootstrap = null;
+  state.activeView = 'overview';
+  state.activeGroupId = null;
+  state.activeFriendId = null;
+  state.expandedExpenseIds.clear();
+  state.editingExpenseId = null;
+  state.verifiedJoinGroup = null;
+  state.stlSelectedSplitIds.clear();
+  try {
+    sessionStorage.removeItem('ss_oauth_state');
+    sessionStorage.removeItem('ss_oauth_nonce');
+  } catch {
+    // ignore storage errors
+  }
+  if ($('auth-username')) $('auth-username').value = '';
+  if ($('auth-password')) $('auth-password').value = '';
+  if ($('expense-search')) $('expense-search').value = '';
+  document.querySelectorAll('.modal-overlay').forEach((m) => m.classList.add('hidden'));
+}
+
 async function apiFetch(url, options = {}) {
   if (state.staticFallback) {
     return handleStaticApi(url, options);
   }
+  const { timeoutMs = 15000, ...fetchOpts } = options;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-      ...options,
+      headers: { 'Content-Type': 'application/json', ...(fetchOpts.headers || {}) },
+      ...fetchOpts,
+      signal: controller.signal,
     });
     const contentType = res.headers.get('content-type') || '';
     if (url === '/api/auth/status' && isGitHubPagesHost() && (res.status === 404 || !contentType.includes('application/json'))) {
@@ -101,6 +173,12 @@ async function apiFetch(url, options = {}) {
       return handleStaticApi(url, options);
     }
     const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && state.bootstrap && !url.startsWith('/api/auth/')) {
+      resetClientSession();
+      renderAuthGate();
+      showAuthError('Your session expired or was revoked. Please sign in again.');
+      throw new Error(data.error || 'Session expired. Please sign in again.');
+    }
     if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
     return data;
   } catch (err) {
@@ -108,7 +186,15 @@ async function apiFetch(url, options = {}) {
       state.staticFallback = true;
       return handleStaticApi(url, options);
     }
+    if (err && err.name === 'AbortError') {
+      throw new Error('Request timed out. Your network appears slow — please try again.');
+    }
+    if (err instanceof TypeError) {
+      throw new Error('Unable to reach server. Please check your internet connection and try again.');
+    }
     throw err;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -219,81 +305,107 @@ function renderAvatarHtml(user, sizeClass = '') {
 // ----------------------------------------------------------------------------
 // Initialization & Auth Gate
 // ----------------------------------------------------------------------------
+let staticEventsBound = false;
+
 async function init() {
-  bindStaticEvents();
+  if (!staticEventsBound) {
+    bindStaticEvents();
+    staticEventsBound = true;
+  }
+  syncOfflineBanner();
+
+  const hasOAuthHash = Boolean(
+    window.location.hash &&
+      (window.location.hash.includes('id_token=') ||
+        window.location.hash.includes('access_token=') ||
+        window.location.hash.includes('error='))
+  );
+  setBootLoader(true, hasOAuthHash ? 'Verifying Google Sign-In…' : 'Connecting to SplitSquad…');
 
   let oauthCallbackError = '';
 
-  // Handle Google OIDC redirect callback (#id_token=...&state=...) or Supabase OAuth (#access_token=...)
-  if (window.location.hash && (window.location.hash.includes('id_token=') || window.location.hash.includes('access_token=') || window.location.hash.includes('error='))) {
-    const hashParams = new URLSearchParams(window.location.hash.slice(1));
-    const idToken = hashParams.get('id_token');
-    const accessToken = hashParams.get('access_token');
-    const returnedState = hashParams.get('state');
-    const returnedError = hashParams.get('error');
-    const returnedErrorDesc = hashParams.get('error_description');
+  try {
+    // Handle Google OIDC redirect callback (#id_token=...&state=...) or Supabase OAuth (#access_token=...)
+    if (hasOAuthHash) {
+      const hashParams = new URLSearchParams(window.location.hash.slice(1));
+      const idToken = hashParams.get('id_token');
+      const accessToken = hashParams.get('access_token');
+      const returnedState = hashParams.get('state');
+      const returnedError = hashParams.get('error');
+      const returnedErrorDesc = hashParams.get('error_description');
 
-    // Clear sensitive fragment immediately from browser address bar & history
-    window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
+      // Clear sensitive fragment immediately from browser address bar & history
+      window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
 
-    if (returnedError) {
-      oauthCallbackError = returnedErrorDesc || `Google Sign-In failed (${returnedError}).`;
-    } else if (idToken) {
-      const expectedState = sessionStorage.getItem('ss_oauth_state');
-      const expectedNonce = sessionStorage.getItem('ss_oauth_nonce');
-      sessionStorage.removeItem('ss_oauth_state');
-      sessionStorage.removeItem('ss_oauth_nonce');
-
-      try {
-        if (expectedState && returnedState !== expectedState) {
-          throw new Error('Google Sign-In state check failed. Please try signing in again.');
-        }
-        // Check status first so staticFallback flag is set accurately on github.io
-        const preStatus = await apiFetch('/api/auth/status');
-        state.authStatus = preStatus;
-        if (state.staticFallback) {
-          const payload = decodeJwtPayload(idToken);
-          const expectedAud = preStatus.googleClientId || window.SPLITSQUAD_CONFIG?.googleClientId || '';
-          if (expectedAud && payload.aud !== expectedAud) throw new Error('Google credential audience mismatch.');
-          if (expectedNonce && payload.nonce && payload.nonce !== expectedNonce) throw new Error('Google Sign-In nonce mismatch.');
-          await apiFetch('/api/auth/google-token', {
-            method: 'POST',
-            body: JSON.stringify({
-              email: payload.email,
-              displayName: payload.name || payload.email?.split('@')[0],
-              googleSub: payload.sub,
-              avatarUrl: payload.picture || null,
-            }),
-          });
+      if (returnedError) {
+        if (returnedError === 'redirect_uri_mismatch') {
+          oauthCallbackError = `Google OAuth redirect URI mismatch. Ensure "${getCanonicalRedirectUri()}" is added under Authorized redirect URIs in Google Cloud Console.`;
+        } else if (returnedError === 'access_denied') {
+          oauthCallbackError = 'Google Sign-In was cancelled.';
         } else {
-          await apiFetch('/api/auth/google-token', {
-            method: 'POST',
-            body: JSON.stringify({ idToken, nonce: expectedNonce || undefined }),
-          });
+          oauthCallbackError = returnedErrorDesc || `Google Sign-In failed (${returnedError}).`;
         }
-      } catch (err) {
-        oauthCallbackError = err.message || 'Google Sign-In verification failed.';
-      }
-    } else if (accessToken) {
-      try {
-        await apiFetch('/api/auth/supabase-exchange', {
-          method: 'POST',
-          body: JSON.stringify({ accessToken }),
-        });
-      } catch (err) {
-        oauthCallbackError = err.message || 'Google Sign-In failed.';
+      } else if (idToken) {
+        const expectedState = sessionStorage.getItem('ss_oauth_state');
+        const expectedNonce = sessionStorage.getItem('ss_oauth_nonce');
+        sessionStorage.removeItem('ss_oauth_state');
+        sessionStorage.removeItem('ss_oauth_nonce');
+
+        try {
+          if (expectedState && returnedState !== expectedState) {
+            throw new Error('Google Sign-In state check failed. Please try signing in again.');
+          }
+          // Check status first so staticFallback flag is set accurately on github.io
+          const preStatus = await apiFetch('/api/auth/status');
+          state.authStatus = preStatus;
+          if (state.staticFallback) {
+            const payload = decodeJwtPayload(idToken);
+            const expectedAud = preStatus.googleClientId || window.SPLITSQUAD_CONFIG?.googleClientId || '';
+            if (expectedAud && payload.aud !== expectedAud) throw new Error('Google credential audience mismatch.');
+            if (expectedNonce && payload.nonce && payload.nonce !== expectedNonce) throw new Error('Google Sign-In nonce mismatch.');
+            await apiFetch('/api/auth/google-token', {
+              method: 'POST',
+              body: JSON.stringify({
+                email: payload.email,
+                displayName: payload.name || payload.email?.split('@')[0],
+                googleSub: payload.sub,
+                avatarUrl: payload.picture || null,
+              }),
+            });
+          } else {
+            await apiFetch('/api/auth/google-token', {
+              method: 'POST',
+              body: JSON.stringify({ idToken, nonce: expectedNonce || undefined }),
+            });
+          }
+        } catch (err) {
+          oauthCallbackError = err.message || 'Google Sign-In verification failed.';
+        }
+      } else if (accessToken) {
+        try {
+          await apiFetch('/api/auth/supabase-exchange', {
+            method: 'POST',
+            body: JSON.stringify({ accessToken }),
+          });
+        } catch (err) {
+          oauthCallbackError = err.message || 'Google Sign-In failed.';
+        }
       }
     }
-  }
 
-  const status = await apiFetch('/api/auth/status');
-  state.authStatus = status;
+    const status = await apiFetch('/api/auth/status');
+    state.authStatus = status;
 
-  if (status.authenticated) {
-    await loadApp();
-  } else {
-    renderAuthGate(status);
-    if (oauthCallbackError) showAuthError(oauthCallbackError);
+    if (status.authenticated) {
+      setBootLoader(true, 'Loading your ledger…');
+      await loadApp();
+    } else {
+      renderAuthGate(status);
+      if (oauthCallbackError) showAuthError(oauthCallbackError);
+    }
+    setBootLoader(false);
+  } catch (err) {
+    setBootLoader(true, '', err.message || 'Could not connect to SplitSquad. Please check your connection and retry.');
   }
 }
 
@@ -666,16 +778,18 @@ function renderGroupDetailView() {
     .join('');
 
   $('grp-detail-members').querySelectorAll('[data-kick-member]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
+    btn.addEventListener('click', () => {
       const uid = btn.dataset.kickMember;
       if (!window.confirm('Remove this member from the group? (Requires HK$0.00 unsettled balance in this group.)')) return;
-      try {
-        await apiFetch(`/api/groups/${encodeURIComponent(g.id)}/members/${encodeURIComponent(uid)}`, { method: 'DELETE' });
-        showToast('Member removed from group.');
-        await loadApp();
-      } catch (err) {
-        showToast(err.message, 'error');
-      }
+      withButtonLock(btn, null, async () => {
+        try {
+          await apiFetch(`/api/groups/${encodeURIComponent(g.id)}/members/${encodeURIComponent(uid)}`, { method: 'DELETE' });
+          showToast('Member removed from group.');
+          await loadApp();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
     });
   });
 
@@ -942,16 +1056,18 @@ function renderExpenseListInto(container, list, forcedGroupId = null) {
   });
 
   container.querySelectorAll('[data-delete-exp]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
+    btn.addEventListener('click', () => {
       if (!window.confirm('Delete this expense? Balances will recalculate immediately.')) return;
-      try {
-        await apiFetch(`/api/expenses/${encodeURIComponent(btn.dataset.deleteExp)}`, { method: 'DELETE' });
-        state.expandedExpenseIds.delete(btn.dataset.deleteExp);
-        showToast('Expense deleted.');
-        await loadApp();
-      } catch (err) {
-        showToast(err.message, 'error');
-      }
+      withButtonLock(btn, 'Deleting…', async () => {
+        try {
+          await apiFetch(`/api/expenses/${encodeURIComponent(btn.dataset.deleteExp)}`, { method: 'DELETE' });
+          state.expandedExpenseIds.delete(btn.dataset.deleteExp);
+          showToast('Expense deleted.');
+          await loadApp();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
     });
   });
 }
@@ -997,15 +1113,17 @@ function renderSettlementListInto(container, list) {
     .join('');
 
   container.querySelectorAll('[data-undo-settlement]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
+    btn.addEventListener('click', () => {
       if (!window.confirm('Undo this settlement? All linked transactions will return to Pending status.')) return;
-      try {
-        await apiFetch(`/api/settlements/${encodeURIComponent(btn.dataset.undoSettlement)}`, { method: 'DELETE' });
-        showToast('Settlement undone — linked items reopened.');
-        await loadApp();
-      } catch (err) {
-        showToast(err.message, 'error');
-      }
+      withButtonLock(btn, 'Undoing…', async () => {
+        try {
+          await apiFetch(`/api/settlements/${encodeURIComponent(btn.dataset.undoSettlement)}`, { method: 'DELETE' });
+          showToast('Settlement undone — linked items reopened.');
+          await loadApp();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
     });
   });
 }
@@ -1130,34 +1248,38 @@ function renderAdminView() {
     .join('');
 
   $('roster-tbody').querySelectorAll('[data-toggle-member]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      try {
-        await apiFetch(`/api/admin/members/${encodeURIComponent(btn.dataset.toggleMember)}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ isActive: btn.dataset.nextActive === 'true' }),
-        });
-        showToast('Account status updated.');
-        await loadApp();
-      } catch (err) {
-        showToast(err.message, 'error');
-      }
+    btn.addEventListener('click', () => {
+      withButtonLock(btn, 'Updating…', async () => {
+        try {
+          await apiFetch(`/api/admin/members/${encodeURIComponent(btn.dataset.toggleMember)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ isActive: btn.dataset.nextActive === 'true' }),
+          });
+          showToast('Account status updated.');
+          await loadApp();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
     });
   });
 
   $('roster-tbody').querySelectorAll('[data-reset-pw]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
+    btn.addEventListener('click', () => {
       const nextPw = window.prompt(`Enter a new password for ${btn.dataset.resetName} (any length accepted):`);
       if (!nextPw) return;
-      try {
-        await apiFetch(`/api/admin/members/${encodeURIComponent(btn.dataset.resetPw)}/reset-password`, {
-          method: 'POST',
-          body: JSON.stringify({ newPassword: nextPw }),
-        });
-        showToast(`Password reset for ${btn.dataset.resetName}.`);
-        await loadApp();
-      } catch (err) {
-        showToast(err.message, 'error');
-      }
+      withButtonLock(btn, 'Resetting…', async () => {
+        try {
+          await apiFetch(`/api/admin/members/${encodeURIComponent(btn.dataset.resetPw)}/reset-password`, {
+            method: 'POST',
+            body: JSON.stringify({ newPassword: nextPw }),
+          });
+          showToast(`Password reset for ${btn.dataset.resetName}.`);
+          await loadApp();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
     });
   });
 
@@ -1752,6 +1874,34 @@ function closeMobileSidebar() {
 }
 
 function bindStaticEvents() {
+  // Boot retry & offline/online network listeners
+  if ($('btn-boot-retry')) {
+    $('btn-boot-retry').addEventListener('click', () => {
+      init();
+    });
+  }
+  window.addEventListener('pageshow', () => {
+    const gBtn = $('btn-google-oauth');
+    if (gBtn) {
+      delete gBtn.dataset.busy;
+      gBtn.disabled = false;
+    }
+  });
+  window.addEventListener('offline', () => {
+    syncOfflineBanner();
+  });
+  window.addEventListener('online', async () => {
+    syncOfflineBanner();
+    if (state.bootstrap) {
+      try {
+        await loadApp();
+        showToast('Back online — ledger synced.');
+      } catch {
+        // Non-fatal
+      }
+    }
+  });
+
   // Sign In vs Create Account toggle
   $('btn-cred-mode-login').addEventListener('click', () => {
     state.credMode = 'login';
@@ -1775,32 +1925,40 @@ function bindStaticEvents() {
   $('form-credentials').addEventListener('submit', async (e) => {
     e.preventDefault();
     showAuthError('');
-    const endpoint = state.credMode === 'register' ? '/api/auth/register' : '/api/auth/login';
-    try {
-      await apiFetch(endpoint, {
-        method: 'POST',
-        body: JSON.stringify({
-          username: $('auth-username').value.trim(),
-          password: $('auth-password').value,
-        }),
-      });
-      $('auth-password').value = '';
-      await loadApp();
-    } catch (err) {
-      showAuthError(err.message);
-    }
+    const isReg = state.credMode === 'register';
+    const endpoint = isReg ? '/api/auth/register' : '/api/auth/login';
+    await withButtonLock($('btn-cred-submit'), isReg ? 'Creating Account…' : 'Signing In…', async () => {
+      try {
+        await apiFetch(endpoint, {
+          method: 'POST',
+          body: JSON.stringify({
+            username: $('auth-username').value.trim(),
+            password: $('auth-password').value,
+          }),
+        });
+        $('auth-password').value = '';
+        await loadApp();
+      } catch (err) {
+        showAuthError(err.message);
+      }
+    });
   });
 
   // Continue with Google — universal full-page OIDC redirect (zero popups, zero GSI SDK bugs,
   // never hardcodes a cached user name; works identically on Chrome, Safari, Edge, Firefox & Mobile)
   $('btn-google-oauth').addEventListener('click', () => {
+    const btn = $('btn-google-oauth');
+    if (btn.dataset.busy === 'true') return;
     showAuthError('');
     const googleClientId =
       state.authStatus?.googleClientId || window.SPLITSQUAD_CONFIG?.googleClientId || '';
 
+    const redirectUri = getCanonicalRedirectUri();
+
     if (!googleClientId && state.authStatus?.supabaseUrl) {
-      const redirectTo = `${window.location.origin}${window.location.pathname}`;
-      window.location.assign(`${state.authStatus.supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}`);
+      btn.dataset.busy = 'true';
+      btn.disabled = true;
+      window.location.assign(`${state.authStatus.supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectUri)}`);
       return;
     }
 
@@ -1809,12 +1967,14 @@ function bindStaticEvents() {
       return;
     }
 
+    btn.dataset.busy = 'true';
+    btn.disabled = true;
+
     const oauthState = randomHex(16);
     const oauthNonce = randomHex(16);
     sessionStorage.setItem('ss_oauth_state', oauthState);
     sessionStorage.setItem('ss_oauth_nonce', oauthNonce);
 
-    const redirectUri = `${window.location.origin}${window.location.pathname}`;
     const params = new URLSearchParams({
       client_id: googleClientId,
       redirect_uri: redirectUri,
@@ -1832,21 +1992,23 @@ function bindStaticEvents() {
   $('form-confirm-name').addEventListener('submit', async (e) => {
     e.preventDefault();
     $('confirm-name-error').classList.add('hidden');
-    try {
-      await apiFetch('/api/profile', {
-        method: 'PATCH',
-        body: JSON.stringify({
-          displayName: $('confirm-display-name').value.trim(),
-          confirmDisplayName: true,
-        }),
-      });
-      closeModal('modal-confirm-name');
-      showToast('Master Display Name saved!');
-      await loadApp();
-    } catch (err) {
-      $('confirm-name-error').textContent = err.message;
-      $('confirm-name-error').classList.remove('hidden');
-    }
+    await withButtonLock($('btn-submit-confirm-name'), 'Saving…', async () => {
+      try {
+        await apiFetch('/api/profile', {
+          method: 'PATCH',
+          body: JSON.stringify({
+            displayName: $('confirm-display-name').value.trim(),
+            confirmDisplayName: true,
+          }),
+        });
+        closeModal('modal-confirm-name');
+        showToast('Master Display Name saved!');
+        await loadApp();
+      } catch (err) {
+        $('confirm-name-error').textContent = err.message;
+        $('confirm-name-error').classList.remove('hidden');
+      }
+    });
   });
 
   // Profile chip modal
@@ -1867,15 +2029,17 @@ function bindStaticEvents() {
     if (emailVal && emailVal !== state.bootstrap.currentUser.email) {
       body.linkGoogleEmail = emailVal;
     }
-    try {
-      await apiFetch('/api/profile', { method: 'PATCH', body: JSON.stringify(body) });
-      closeModal('modal-profile');
-      showToast('Profile updated.');
-      await loadApp();
-    } catch (err) {
-      $('profile-form-error').textContent = err.message;
-      $('profile-form-error').classList.remove('hidden');
-    }
+    await withButtonLock($('btn-submit-profile'), 'Saving…', async () => {
+      try {
+        await apiFetch('/api/profile', { method: 'PATCH', body: JSON.stringify(body) });
+        closeModal('modal-profile');
+        showToast('Profile updated.');
+        await loadApp();
+      } catch (err) {
+        $('profile-form-error').textContent = err.message;
+        $('profile-form-error').classList.remove('hidden');
+      }
+    });
   });
 
   // Navigation items
@@ -1922,15 +2086,22 @@ function bindStaticEvents() {
 
   // Sign out
   $('btn-logout').addEventListener('click', async () => {
-    await apiFetch('/api/auth/logout', { method: 'POST' });
-    state.bootstrap = null;
-    state.activeView = 'overview';
-    state.activeGroupId = null;
-    state.activeFriendId = null;
-    const status = await apiFetch('/api/auth/status');
-    state.authStatus = status;
-    renderAuthGate(status);
-    showToast('Signed out.');
+    await withButtonLock($('btn-logout'), null, async () => {
+      try {
+        await apiFetch('/api/auth/logout', { method: 'POST' });
+      } catch {
+        // Proceed with local session teardown even on transient network blip
+      }
+      resetClientSession();
+      try {
+        const status = await apiFetch('/api/auth/status');
+        state.authStatus = status;
+        renderAuthGate(status);
+      } catch {
+        renderAuthGate();
+      }
+      showToast('Signed out.');
+    });
   });
 
   // Group Modal (+ New & Blank onboarding buttons)
@@ -1943,73 +2114,79 @@ function bindStaticEvents() {
   $('form-new-group').addEventListener('submit', async (e) => {
     e.preventDefault();
     $('grp-create-error').classList.add('hidden');
-    try {
-      const { group } = await apiFetch('/api/groups', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: $('grp-name').value.trim(),
-          description: $('grp-desc').value.trim(),
-          defaultCurrency: $('grp-currency').value,
-          preferredName: $('grp-create-nickname').value.trim(),
-        }),
-      });
-      closeModal('modal-group');
-      state.activeGroupId = group.id;
-      state.activeView = 'group';
-      showToast(`Group "${group.name}" created! Share code: ${group.joinCode}`);
-      await loadApp();
-    } catch (err) {
-      $('grp-create-error').textContent = err.message;
-      $('grp-create-error').classList.remove('hidden');
-    }
+    await withButtonLock($('btn-submit-group'), 'Creating…', async () => {
+      try {
+        const { group } = await apiFetch('/api/groups', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: $('grp-name').value.trim(),
+            description: $('grp-desc').value.trim(),
+            defaultCurrency: $('grp-currency').value,
+            preferredName: $('grp-create-nickname').value.trim(),
+          }),
+        });
+        closeModal('modal-group');
+        state.activeGroupId = group.id;
+        state.activeView = 'group';
+        showToast(`Group "${group.name}" created! Share code: ${group.joinCode}`);
+        await loadApp();
+      } catch (err) {
+        $('grp-create-error').textContent = err.message;
+        $('grp-create-error').classList.remove('hidden');
+      }
+    });
   });
 
   $('btn-verify-group-code').addEventListener('click', async () => {
     $('grp-join-error').classList.add('hidden');
     const code = $('join-group-code').value.trim();
     if (!code) return;
-    try {
-      const { group } = await apiFetch('/api/groups/verify-code', {
-        method: 'POST',
-        body: JSON.stringify({ joinCode: code }),
-      });
-      state.verifiedJoinGroup = group;
-      $('join-verified-name').textContent = `Verified: ${group.name}`;
-      $('join-verified-meta').textContent = `${group.memberCount} member${group.memberCount === 1 ? '' : 's'} · Default ${group.defaultCurrency}`;
-      $('join-group-verified-box').classList.remove('hidden');
-      $('join-nickname-wrap').classList.remove('hidden');
-      $('btn-submit-join-group').disabled = false;
-      $('join-group-nickname').focus();
-    } catch (err) {
-      state.verifiedJoinGroup = null;
-      $('join-group-verified-box').classList.add('hidden');
-      $('join-nickname-wrap').classList.add('hidden');
-      $('btn-submit-join-group').disabled = true;
-      $('grp-join-error').textContent = err.message;
-      $('grp-join-error').classList.remove('hidden');
-    }
+    await withButtonLock($('btn-verify-group-code'), 'Verifying…', async () => {
+      try {
+        const { group } = await apiFetch('/api/groups/verify-code', {
+          method: 'POST',
+          body: JSON.stringify({ joinCode: code }),
+        });
+        state.verifiedJoinGroup = group;
+        $('join-verified-name').textContent = `Verified: ${group.name}`;
+        $('join-verified-meta').textContent = `${group.memberCount} member${group.memberCount === 1 ? '' : 's'} · Default ${group.defaultCurrency}`;
+        $('join-group-verified-box').classList.remove('hidden');
+        $('join-nickname-wrap').classList.remove('hidden');
+        $('btn-submit-join-group').disabled = false;
+        $('join-group-nickname').focus();
+      } catch (err) {
+        state.verifiedJoinGroup = null;
+        $('join-group-verified-box').classList.add('hidden');
+        $('join-nickname-wrap').classList.add('hidden');
+        $('btn-submit-join-group').disabled = true;
+        $('grp-join-error').textContent = err.message;
+        $('grp-join-error').classList.remove('hidden');
+      }
+    });
   });
 
   $('form-join-group').addEventListener('submit', async (e) => {
     e.preventDefault();
     $('grp-join-error').classList.add('hidden');
-    try {
-      const { group } = await apiFetch('/api/groups/join', {
-        method: 'POST',
-        body: JSON.stringify({
-          joinCode: $('join-group-code').value.trim(),
-          preferredName: $('join-group-nickname').value.trim(),
-        }),
-      });
-      closeModal('modal-group');
-      state.activeGroupId = group.id;
-      state.activeView = 'group';
-      showToast(`Joined "${group.name}"!`);
-      await loadApp();
-    } catch (err) {
-      $('grp-join-error').textContent = err.message;
-      $('grp-join-error').classList.remove('hidden');
-    }
+    await withButtonLock($('btn-submit-join-group'), 'Joining…', async () => {
+      try {
+        const { group } = await apiFetch('/api/groups/join', {
+          method: 'POST',
+          body: JSON.stringify({
+            joinCode: $('join-group-code').value.trim(),
+            preferredName: $('join-group-nickname').value.trim(),
+          }),
+        });
+        closeModal('modal-group');
+        state.activeGroupId = group.id;
+        state.activeView = 'group';
+        showToast(`Joined "${group.name}"!`);
+        await loadApp();
+      } catch (err) {
+        $('grp-join-error').textContent = err.message;
+        $('grp-join-error').classList.remove('hidden');
+      }
+    });
   });
 
   // Group Detail Actions
@@ -2026,13 +2203,15 @@ function bindStaticEvents() {
   $('btn-rotate-group-code').addEventListener('click', async () => {
     if (!state.activeGroupId) return;
     if (!window.confirm('Rotate this group join code? The previous code will stop working for new members.')) return;
-    try {
-      const { group } = await apiFetch(`/api/groups/${encodeURIComponent(state.activeGroupId)}/rotate-code`, { method: 'POST' });
-      showToast(`New group code: ${group.joinCode}`);
-      await loadApp();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+    await withButtonLock($('btn-rotate-group-code'), 'Rotating…', async () => {
+      try {
+        const { group } = await apiFetch(`/api/groups/${encodeURIComponent(state.activeGroupId)}/rotate-code`, { method: 'POST' });
+        showToast(`New group code: ${group.joinCode}`);
+        await loadApp();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 
   $('btn-edit-my-nickname').addEventListener('click', async () => {
@@ -2040,33 +2219,37 @@ function bindStaticEvents() {
     const currentNick = getDisplayNameInContext(state.bootstrap.currentUser.id, state.activeGroupId);
     const nextNick = window.prompt('Enter your preferred nickname in this group (unique within group):', currentNick);
     if (!nextNick || nextNick.trim() === currentNick) return;
-    try {
-      await apiFetch(`/api/groups/${encodeURIComponent(state.activeGroupId)}/nickname`, {
-        method: 'PATCH',
-        body: JSON.stringify({ preferredName: nextNick.trim() }),
-      });
-      showToast(`Updated nickname in this group to "${nextNick.trim()}".`);
-      await loadApp();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+    await withButtonLock($('btn-edit-my-nickname'), 'Updating…', async () => {
+      try {
+        await apiFetch(`/api/groups/${encodeURIComponent(state.activeGroupId)}/nickname`, {
+          method: 'PATCH',
+          body: JSON.stringify({ preferredName: nextNick.trim() }),
+        });
+        showToast(`Updated nickname in this group to "${nextNick.trim()}".`);
+        await loadApp();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 
   $('btn-leave-group').addEventListener('click', async () => {
     if (!state.activeGroupId) return;
     if (!window.confirm('Leave this group? You can only leave when your balance in this group is HK$0.00.')) return;
-    try {
-      await apiFetch(
-        `/api/groups/${encodeURIComponent(state.activeGroupId)}/members/${encodeURIComponent(state.bootstrap.currentUser.id)}`,
-        { method: 'DELETE' }
-      );
-      state.activeGroupId = null;
-      state.activeView = 'overview';
-      showToast('Left group.');
-      await loadApp();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+    await withButtonLock($('btn-leave-group'), 'Leaving…', async () => {
+      try {
+        await apiFetch(
+          `/api/groups/${encodeURIComponent(state.activeGroupId)}/members/${encodeURIComponent(state.bootstrap.currentUser.id)}`,
+          { method: 'DELETE' }
+        );
+        state.activeGroupId = null;
+        state.activeView = 'overview';
+        showToast('Left group.');
+        await loadApp();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 
   // Friend Detail Actions
@@ -2149,31 +2332,33 @@ function bindStaticEvents() {
     const isEditing = Boolean(state.editingExpenseId);
     const endpoint = isEditing ? `/api/expenses/${encodeURIComponent(state.editingExpenseId)}` : '/api/expenses';
 
-    try {
-      await apiFetch(endpoint, {
-        method: isEditing ? 'PATCH' : 'POST',
-        body: JSON.stringify({
-          expenseType: state.expTargetType,
-          groupId: state.expTargetType === 'group' ? $('exp-group').value : null,
-          description: $('exp-desc').value.trim(),
-          amountCents,
-          currency: $('exp-currency').value,
-          expenseDate: $('exp-date').value,
-          paidBy: $('exp-paid-by').value,
-          category: $('exp-category').value, // Optional ('' by default)
-          splitType: state.splitType,
-          participants,
-          note: $('exp-note').value.trim(),
-        }),
-      });
-      state.editingExpenseId = null;
-      closeModal('modal-expense');
-      showToast(isEditing ? 'Expense updated & balances recalculated.' : 'Expense saved & balances updated.');
-      await loadApp();
-    } catch (err) {
-      errEl.textContent = err.message;
-      errEl.classList.remove('hidden');
-    }
+    await withButtonLock($('btn-submit-expense'), isEditing ? 'Updating…' : 'Saving…', async () => {
+      try {
+        await apiFetch(endpoint, {
+          method: isEditing ? 'PATCH' : 'POST',
+          body: JSON.stringify({
+            expenseType: state.expTargetType,
+            groupId: state.expTargetType === 'group' ? $('exp-group').value : null,
+            description: $('exp-desc').value.trim(),
+            amountCents,
+            currency: $('exp-currency').value,
+            expenseDate: $('exp-date').value,
+            paidBy: $('exp-paid-by').value,
+            category: $('exp-category').value, // Optional ('' by default)
+            splitType: state.splitType,
+            participants,
+            note: $('exp-note').value.trim(),
+          }),
+        });
+        state.editingExpenseId = null;
+        closeModal('modal-expense');
+        showToast(isEditing ? 'Expense updated & balances recalculated.' : 'Expense saved & balances updated.');
+        await loadApp();
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove('hidden');
+      }
+    });
   });
 
   // Settle Up Modal & Dual-Mode Controls
@@ -2222,24 +2407,26 @@ function bindStaticEvents() {
     e.preventDefault();
     const errEl = $('stl-form-error');
     errEl.classList.add('hidden');
-    try {
-      await apiFetch('/api/settlements', {
-        method: 'POST',
-        body: JSON.stringify({
-          mode: state.stlMode,
-          otherUserId: $('stl-friend').value,
-          splitIds: state.stlMode === 'selected' ? Array.from(state.stlSelectedSplitIds) : undefined,
-          paymentMethod: $('stl-method').value,
-          note: $('stl-note').value.trim(),
-        }),
-      });
-      closeModal('modal-settle');
-      showToast(state.stlMode === 'net' ? 'Net balance settled across all pending items!' : 'Selected transactions marked settled!');
-      await loadApp();
-    } catch (err) {
-      errEl.textContent = err.message;
-      errEl.classList.remove('hidden');
-    }
+    await withButtonLock($('btn-submit-settle'), 'Settling…', async () => {
+      try {
+        await apiFetch('/api/settlements', {
+          method: 'POST',
+          body: JSON.stringify({
+            mode: state.stlMode,
+            otherUserId: $('stl-friend').value,
+            splitIds: state.stlMode === 'selected' ? Array.from(state.stlSelectedSplitIds) : undefined,
+            paymentMethod: $('stl-method').value,
+            note: $('stl-note').value.trim(),
+          }),
+        });
+        closeModal('modal-settle');
+        showToast(state.stlMode === 'net' ? 'Net balance settled across all pending items!' : 'Selected transactions marked settled!');
+        await loadApp();
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove('hidden');
+      }
+    });
   });
 
   // Mobile Bottom Navigation Bar
@@ -2264,33 +2451,31 @@ function bindStaticEvents() {
   $('conv-from').addEventListener('change', updateConverterPreview);
 
   $('btn-refresh-fx').addEventListener('click', async () => {
-    const btn = $('btn-refresh-fx');
-    btn.disabled = true;
-    btn.textContent = 'Refreshing…';
-    try {
-      await apiFetch('/api/fx/refresh', { method: 'POST' });
-      showToast('Weekly HKD exchange rates refreshed.');
-      await loadApp();
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      btn.disabled = false;
-      btn.textContent = 'Refresh Rates Now';
-    }
+    await withButtonLock($('btn-refresh-fx'), 'Refreshing…', async () => {
+      try {
+        await apiFetch('/api/fx/refresh', { method: 'POST' });
+        showToast('Weekly HKD exchange rates refreshed.');
+        await loadApp();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 
   $('btn-toggle-lock').addEventListener('click', async () => {
-    try {
-      const nextLocked = !state.bootstrap.settings.registrationLocked;
-      await apiFetch('/api/admin/settings', {
-        method: 'PATCH',
-        body: JSON.stringify({ registrationLocked: nextLocked }),
-      });
-      showToast(nextLocked ? 'New sign-ups locked.' : 'New sign-ups unlocked.');
-      await loadApp();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+    await withButtonLock($('btn-toggle-lock'), 'Updating…', async () => {
+      try {
+        const nextLocked = !state.bootstrap.settings.registrationLocked;
+        await apiFetch('/api/admin/settings', {
+          method: 'PATCH',
+          body: JSON.stringify({ registrationLocked: nextLocked }),
+        });
+        showToast(nextLocked ? 'New sign-ups locked.' : 'New sign-ups unlocked.');
+        await loadApp();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
   });
 
   $('btn-export-csv').addEventListener('click', (e) => {
@@ -2344,5 +2529,5 @@ function bindStaticEvents() {
 
 init().catch((err) => {
   console.error(err);
-  showToast(err.message || 'Failed to initialize SplitSquad', 'error');
+  setBootLoader(true, '', err.message || 'Failed to initialize SplitSquad.');
 });
